@@ -13,7 +13,7 @@ from tutor_ia import (
 
 
 st.set_page_config(
-    page_title="Professor & Busca — Aprovação Sólida",
+    page_title="Professor de Ensino Preciso",
     layout="wide",
 )
 
@@ -23,28 +23,28 @@ if "texto_pdf" not in st.session_state:
     st.session_state.texto_pdf = ""
 if "nome_pdf" not in st.session_state:
     st.session_state.nome_pdf = ""
-if "nome_pesquisa" not in st.session_state:
-    st.session_state.nome_pesquisa = "PMPE 2024"
+if "tema_ativo" not in st.session_state:
+    st.session_state.tema_ativo = "Direito Penal Militar"
 
-st.title("Professor & Simulados — Busca por Nome")
+st.title("Professor — Ensino Preciso")
 
 if not obter_chave_api():
     st.warning(
         "Chave da API Gemini não configurada. Configure a variável de ambiente `GEMINI_API_KEY` "
-        "no painel do seu servidor/hospedagem e reinicie o app."
+        "no painel do Render (aba Environment) e aguarde o deploy."
     )
 
 with st.sidebar:
-    st.header("Painel de Busca")
-    nome_global = st.text_input(
-        "Digite o nome do concurso, prova ou tema",
-        value=st.session_state.nome_pesquisa,
-        placeholder="Ex.: PMPE 2024, PF 2023, PRF, Direito Penal...",
+    st.header("Tema / Referência")
+    tema_global = st.text_input(
+        "Assunto, disciplina ou referência",
+        value=st.session_state.tema_ativo,
+        placeholder="Ex.: Direito Penal Militar, Crase, Atos Administrativos...",
     )
-    st.session_state.nome_pesquisa = nome_global
+    st.session_state.tema_ativo = tema_global
 
     st.subheader("Seu PDF")
-    pdf_upload = st.file_uploader("Upload", type=["pdf"], help="Base complementar para busca, aulas e simulados.")
+    pdf_upload = st.file_uploader("Upload", type=["pdf"], help="Material de apoio para o ensino.")
     if pdf_upload is not None:
         if pdf_upload.name != st.session_state.nome_pdf:
             st.session_state.texto_pdf = extrair_texto_pdf(pdf_upload.getvalue())
@@ -53,77 +53,77 @@ with st.sidebar:
     else:
         st.info("Nenhum PDF ativo.")
 
-    edital_ativo = obter_edital_salvo(st.session_state.nome_pesquisa)
+    edital_ativo = obter_edital_salvo(st.session_state.tema_ativo)
     total_disciplinas = len(edital_ativo["disciplinas"]) if edital_ativo else 0
 
     col_m1, col_m2 = st.columns(2)
-    col_m1.metric("Busca atual", st.session_state.nome_pesquisa or "—")
-    col_m2.metric("Disciplinas no Edital", total_disciplinas)
+    col_m1.metric("Tema atual", st.session_state.tema_ativo or "—")
+    col_m2.metric("Disciplinas", total_disciplinas)
 
-aba_busca, aba_aula, aba_simulados, aba_edital = st.tabs(
+aba_ensino, aba_aula, aba_simulados, aba_edital = st.tabs(
     [
-        "Buscar por Nome",
-        "Professor (aula focada)",
-        "Simulados (última prova)",
+        "Ensinar Assunto",
+        "Aula Focada",
+        "Simulados",
         "Edital Verticalizado",
     ]
 )
 
-with aba_busca:
-    st.subheader("Digite o nome para a IA buscar e trazer um retorno completo")
-    nome_busca = st.text_input(
-        "Nome para buscar",
-        value=st.session_state.nome_pesquisa,
-        key="input_nome_busca",
-        placeholder="Digite o nome exato do concurso, última prova ou assunto...",
+with aba_ensino:
+    st.subheader("Ensino completo e preciso do assunto")
+    assunto_ensino = st.text_input(
+        "Digite o assunto ou tema para a IA ensinar",
+        value=st.session_state.tema_ativo,
+        key="input_assunto_ensino",
+        placeholder="Ex.: Crime militar próprio e impróprio, Crase, Competência administrativa...",
     )
-    foco_busca = st.text_input(
-        "O que você quer destacar no retorno? (opcional)",
-        placeholder="Ex.: última prova, banca, disciplinas, pontos críticos ou resumo completo",
+    detalhe_ensino = st.text_input(
+        "Ponto específico que você quer que a IA explique com precisão (opcional)",
+        placeholder="Ex.: critérios de classificação, exceções ou diferenças essenciais",
     )
 
-    if st.button("Buscar e gerar retorno", type="primary"):
-        st.session_state.nome_pesquisa = nome_busca
-        if not nome_busca.strip():
-            st.error("Digite um nome antes de buscar.")
+    if st.button("Ensinar com precisão", type="primary"):
+        st.session_state.tema_ativo = assunto_ensino
+        if not assunto_ensino.strip():
+            st.error("Digite um assunto para a IA ensinar.")
         else:
-            with st.spinner(f"Buscando informações sobre '{nome_busca.strip()}'..."):
+            with st.spinner(f"Preparando explicação precisa sobre '{assunto_ensino.strip()}'..."):
                 try:
-                    retorno = buscar_e_retornar_por_nome(
-                        nome_digitado=nome_busca,
-                        foco_extra=foco_busca,
+                    explicacao = buscar_e_retornar_por_nome(
+                        nome_digitado=assunto_ensino,
+                        foco_extra=detalhe_ensino,
                         contexto_pdf=st.session_state.texto_pdf,
                     )
-                    st.markdown(retorno)
+                    st.markdown(explicacao)
                 except Exception as exc:
-                    st.error(f"Erro na busca: {exc}")
+                    st.error(f"Erro ao ensinar: {exc}")
 
 with aba_aula:
     st.subheader("1. O que você quer aprender?")
     contexto_aula = st.text_input(
-        "Concurso / prova / referência (opcional)",
-        value=st.session_state.nome_pesquisa,
-        placeholder="Ex.: PMPE 2024 ou deixe o tema direto abaixo",
+        "Referência / contexto (opcional)",
+        value=st.session_state.tema_ativo,
+        placeholder="Ex.: Direito Administrativo ou deixe em branco",
     )
     assunto = st.text_area(
-        "Assunto, conceito ou dúvida (a IA responderá APENAS ao que você pedir)",
+        "Assunto, conceito ou dúvida (a IA vai APENAS ensinar o que você pedir)",
         height=120,
-        placeholder="Ex.: Explique apenas os requisitos do ato administrativo, sem assuntos paralelos.",
+        placeholder="Ex.: Explique apenas os requisitos do ato administrativo de forma objetiva e exata.",
     )
     estilo = st.selectbox(
-        "Profundidade e estilo da aula",
+        "Estilo de ensino",
         options=[
-            "Direto ao ponto, objetivo e focado estritamente no pedido",
-            "Explicação aprofundada do zero: lógica, exemplos, exceções e pegadinhas (apenas no tema pedido)",
-            "Esquema de revisão focado no tema pedido",
+            "Ensino direto, exato e focado estritamente no pedido",
+            "Ensino detalhado do fundamento à aplicação, com exemplos e exceções exatas",
+            "Resumo conceitual preciso para revisão",
         ],
     )
 
     if st.button("Gerar aula focada", type="primary"):
         if not assunto.strip():
-            st.error("Digite o assunto ou a dúvida que você quer estudar.")
+            st.error("Digite o assunto ou a dúvida que você quer aprender.")
         else:
-            with st.spinner("Gerando resposta focada no seu pedido..."):
+            with st.spinner("Ensinando o conteúdo solicitado..."):
                 try:
                     resposta = responder_aula_focada(
                         concurso_chave=contexto_aula,
@@ -136,11 +136,11 @@ with aba_aula:
                     st.error(f"Erro ao gerar aula: {exc}")
 
 with aba_simulados:
-    st.subheader("Simulado baseado na última prova do nome digitado")
-    nome_prova = st.text_input(
-        "Digite o nome do concurso ou prova",
-        value=st.session_state.nome_pesquisa,
-        placeholder="Ex.: PMPE 2024, PF 2023, PMAL, PC...",
+    st.subheader("Simulados (somente quando você pedir aqui)")
+    nome_simulado = st.text_input(
+        "Assunto, disciplina ou prova do simulado",
+        value=st.session_state.tema_ativo,
+        placeholder="Ex.: Direito Penal Militar, Direito Constitucional...",
     )
 
     col_s1, col_s2 = st.columns([1, 2])
@@ -148,19 +148,19 @@ with aba_simulados:
         qtd_questoes = st.slider("Quantidade de questões", min_value=3, max_value=20, value=5)
     with col_s2:
         foco_simulado = st.text_input(
-            "Disciplina ou assunto específico (opcional)",
-            placeholder="Ex.: Direito Constitucional, Português, Raciocínio Lógico ou deixe em branco",
+            "Subtema específico (opcional)",
+            placeholder="Ex.: Crimes contra a administração militar ou deixe em branco",
         )
 
-    if st.button("Buscar última prova e criar simulado", type="primary"):
-        st.session_state.nome_pesquisa = nome_prova
-        if not nome_prova.strip():
-            st.error("Digite o nome do concurso ou da prova.")
+    if st.button("Gerar simulado", type="primary"):
+        st.session_state.tema_ativo = nome_simulado
+        if not nome_simulado.strip():
+            st.error("Digite o assunto ou prova para gerar o simulado.")
         else:
-            with st.spinner(f"Buscando a última prova de '{nome_prova.strip()}' e montando simulado..."):
+            with st.spinner("Montando simulado..."):
                 try:
                     simulado_texto = gerar_simulado_por_nome(
-                        nome_concurso_ou_prova=nome_prova,
+                        nome_concurso_ou_prova=nome_simulado,
                         quantidade_questoes=qtd_questoes,
                         disciplina_ou_foco=foco_simulado,
                         contexto_pdf=st.session_state.texto_pdf,
@@ -171,30 +171,29 @@ with aba_simulados:
 
 with aba_edital:
     nome_edital_ref = st.text_input(
-        "Nome do concurso / edital verticalizado",
-        value=st.session_state.nome_pesquisa,
-        placeholder="Ex.: PMPE 2024, PF 2023...",
+        "Nome do edital / programa verticalizado",
+        value=st.session_state.tema_ativo,
+        placeholder="Ex.: Programa de Estudos, Edital...",
     )
-    st.subheader(f"Edital Verticalizado — {nome_edital_ref or 'Geral'}")
+    st.subheader(f"Conteúdo Verticalizado — {nome_edital_ref or 'Geral'}")
     st.write(
-        "Envie o PDF do edital ou cole o texto completo do edital para a IA absorver todos os conteúdos "
-        "e montar a estrutura verticalizada dos assuntos cobrados."
+        "Envie o PDF ou cole o texto do conteúdo programático para organizar as disciplinas e tópicos."
     )
 
     titulo_edital = st.text_input(
-        "Título / identificação do edital",
-        value=f"Edital {nome_edital_ref}".strip(),
+        "Título / identificação",
+        value=f"Programa {nome_edital_ref}".strip(),
     )
-    edital_pdf = st.file_uploader("Enviar PDF do edital", type=["pdf"], key="upload_edital_pdf")
+    edital_pdf = st.file_uploader("Enviar PDF", type=["pdf"], key="upload_edital_pdf")
     texto_colado = st.text_area(
-        "Ou cole o texto do edital aqui",
+        "Ou cole o texto aqui",
         height=180,
-        placeholder="Cole aqui o conteúdo programático ou o texto completo do edital...",
+        placeholder="Cole aqui o conteúdo programático...",
     )
 
-    if st.button("Baixar / Absorver todo o edital verticalizado", type="primary"):
-        chave_edital = nome_edital_ref.strip() or "Edital Geral"
-        st.session_state.nome_pesquisa = chave_edital
+    if st.button("Absorver conteúdo verticalizado", type="primary"):
+        chave_edital = nome_edital_ref.strip() or "Geral"
+        st.session_state.tema_ativo = chave_edital
         texto_final_edital = ""
         if edital_pdf is not None:
             texto_final_edital = extrair_texto_pdf(edital_pdf.getvalue())
@@ -206,28 +205,28 @@ with aba_edital:
             )
 
         if not texto_final_edital.strip():
-            st.error("Envie um PDF do edital ou cole o texto do edital antes de absorver.")
+            st.error("Envie um PDF ou cole o texto antes de absorver.")
         else:
-            with st.spinner("Lendo o edital inteiro e organizando os assuntos cobrados..."):
+            with st.spinner("Organizando os conteúdos verticalizados..."):
                 try:
                     resultado_edital = absorver_edital_verticalizado(
                         concurso_chave=chave_edital,
-                        titulo_edital=titulo_edital.strip() or f"Edital {chave_edital}",
+                        titulo_edital=titulo_edital.strip() or f"Programa {chave_edital}",
                         texto_edital=texto_final_edital,
                     )
                     st.success(
-                        f"Edital absorvido com sucesso ({resultado_edital['blocos_processados']} bloco(s) processado(s))."
+                        f"Conteúdo absorvido ({resultado_edital['blocos_processados']} bloco(s) processado(s))."
                     )
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"Erro ao absorver o edital: {exc}")
+                    st.error(f"Erro ao absorver conteúdo: {exc}")
 
     st.divider()
     edital_salvo = obter_edital_salvo(nome_edital_ref)
     if not edital_salvo:
-        st.info("Nenhum edital verticalizado foi absorvido para esse nome ainda.")
+        st.info("Nenhum conteúdo verticalizado salvo para esse tema ainda.")
     else:
-        st.markdown(f"### Assuntos Cobrados — {edital_salvo['titulo_edital']}")
+        st.markdown(f"### Conteúdos — {edital_salvo['titulo_edital']}")
         st.caption(f"Última atualização: {edital_salvo['atualizado_em']}")
         for disc in edital_salvo.get("disciplinas", []):
             with st.expander(f"Disciplina: {disc['nome']}", expanded=True):
@@ -238,4 +237,4 @@ with aba_edital:
                         for sub in subtopicos:
                             st.markdown(f"- {sub}")
                     else:
-                        st.markdown("- Conteúdo cobrado conforme o edital")
+                        st.markdown("- Conteúdo conforme o programa")
