@@ -31,7 +31,6 @@ def _executar_geracao(
     usar_busca: bool = False,
     json_output: bool = False,
 ) -> str:
-    """Executa a geração com fallback sem busca caso a cota de Grounding (429) estoure."""
     config_kwargs: Dict[str, Any] = {
         "system_instruction": system_instruction,
     }
@@ -291,45 +290,47 @@ def buscar_e_retornar_por_nome(
     contexto_pdf: str = "",
     caminho_db: str = "memoria_estudos.db",
 ) -> str:
+    """Ensina com precisão o tema, conceito ou concurso informado, sem gerar simulado."""
     termo = nome_digitado.strip()
     if not termo:
-        raise ValueError("Digite um nome para buscar.")
+        raise ValueError("Digite um assunto ou nome para estudar.")
 
     client = obter_cliente()
     edital = obter_edital_salvo(termo, caminho_db)
     edital_ctx = _resumo_edital_para_contexto(edital, max_chars=9000)
 
     system_instruction = (
-        "Você é um assistente especialista em pesquisa, análise de provas e preparação para concursos. "
-        "Quando o usuário digitar um nome (como um concurso, prova, banca, órgão, lei ou tema), "
-        "entregue um retorno excelente, bem estruturado, direto e confiável. "
-        "Se for um concurso ou prova (ex.: PMPE 2024, PF 2023), identifique a última prova/edição relevante, "
-        "banca, estrutura/disciplinas cobradas, estilo de cobrança e pontos de atenção."
+        "Você é um professor de altíssima precisão técnica e didática. "
+        "Seu único objetivo aqui é ENSINAR o assunto pedido com clareza, exatidão conceitual e rigor. "
+        "NÃO crie simulados, NÃO coloque lista de questões e NÃO invente informações. "
+        "Se algum detalhe específico não for certo ou depender de lei/edital/prova específica não informada, "
+        "declare isso com transparência em vez de supor. "
+        "Explique do fundamento ao detalhe essencial, com exemplos corretos e pontos de atenção."
     )
 
-    partes = [f"Nome digitado para busca: {termo}"]
+    partes = [f"Assunto / termo solicitado para ensino: {termo}"]
     if foco_extra.strip():
-        partes.append(f"Direcionamento adicional pedido: {foco_extra.strip()}")
+        partes.append(f"Ponto específico a ensinar: {foco_extra.strip()}")
     if edital:
-        partes.append(f"Edital verticalizado já absorvido para '{termo}':\n{edital_ctx}")
+        partes.append(f"Edital verticalizado salvo para referência:\n{edital_ctx}")
     if contexto_pdf.strip():
         partes.append(f"Material em PDF anexado:\n{contexto_pdf[:12000]}")
 
     partes.append(
-        "Entregue um retorno excelente organizado com tópicos claros:\n"
-        "1. Visão geral e identificação do que foi buscado (incluindo última prova/referência se for concurso/prova)\n"
-        "2. Principais disciplinas, temas ou pontos essenciais cobrados/relevantes\n"
-        "3. Como a prova/banca costuma cobrar e principais armadilhas\n"
-        "4. Roteiro prático imediato de estudo ou próximos passos"
+        "Estruture a aula/explicação de forma limpa e precisa:\n"
+        "1. Conceito central e definição exata\n"
+        "2. Como funciona na prática (regras, elementos ou etapas essenciais)\n"
+        "3. Exemplos claros e precisos\n"
+        "4. Diferenças importantes, exceções e pontos de atenção (sem gerar questões ou simulado)"
     )
 
     resultado = _executar_geracao(
         client=client,
         contents="\n\n".join(partes),
         system_instruction=system_instruction,
-        usar_busca=True,
+        usar_busca=False,
     )
-    registrar_historico("busca_por_nome", termo, foco_extra.strip() or termo, resultado, caminho_db)
+    registrar_historico("ensino_tema", termo, foco_extra.strip() or termo, resultado, caminho_db)
     return resultado
 
 
@@ -340,22 +341,24 @@ def responder_aula_focada(
     contexto_pdf: str = "",
     caminho_db: str = "memoria_estudos.db",
 ) -> str:
+    """Ensina estritamente o assunto ou dúvida pedida, com máxima precisão e sem simulados."""
     client = obter_cliente()
     ref_nome = concurso_chave.strip() or "Geral"
     edital = obter_edital_salvo(ref_nome, caminho_db)
     edital_ctx = _resumo_edital_para_contexto(edital)
 
     system_instruction = (
-        "Você é um professor rigoroso e objetivo. "
-        "REGRA ABSOLUTA: Responda APENAS ao que foi pedido pelo usuário. "
-        "Não faça introduções genéricas, não divague para outros assuntos não solicitados, "
-        "não adicione resumos extras fora do pedido e não acrescente tópicos laterais que não foram perguntados."
+        "Você é um professor rigoroso, objetivo e tecnicamente preciso. "
+        "REGRA ABSOLUTA: APENAS ENSINE o que foi pedido. "
+        "Não crie simulados, não faça perguntas de prova no final, não divague para outros assuntos "
+        "e não acrescente tópicos paralelos que não tenham sido solicitados. "
+        "Seja exato nos conceitos e indique claramente quando algo exigir verificação em fonte oficial."
     )
 
     partes_prompt = [
-        f"Referência/contexto informado: {ref_nome}.",
-        f"Estilo/profundidade solicitado: {estilo}.",
-        f"Pedido exato (responda SOMENTE a isto):\n{assunto.strip()}",
+        f"Contexto de estudo: {ref_nome}.",
+        f"Estilo e profundidade de ensino: {estilo}.",
+        f"Pedido exato (ensine SOMENTE isto com precisão):\n{assunto.strip()}",
     ]
     if edital:
         partes_prompt.append(f"Edital verticalizado absorvido:\n{edital_ctx}")
@@ -379,53 +382,13 @@ def gerar_simulado_por_nome(
     contexto_pdf: str = "",
     caminho_db: str = "memoria_estudos.db",
 ) -> str:
+    """Gera simulado exclusivamente quando solicitado na aba de simulados."""
     termo = nome_concurso_ou_prova.strip()
     if not termo:
-        raise ValueError("Digite o nome do concurso ou da prova para gerar o simulado.")
+        raise ValueError("Digite o tema, concurso ou prova para gerar o simulado.")
 
     client = obter_cliente()
     edital = obter_edital_salvo(termo, caminho_db)
     edital_ctx = _resumo_edital_para_contexto(edital, max_chars=9000)
 
-    system_instruction = (
-        "Você é um elaborador de simulados especializado na última prova aplicada do nome/concurso "
-        "informado pelo usuário e cria um simulado fiel a esse padrão. "
-        "Identifique a última prova do concurso/nome digitado, mantenha o estilo de cobrança "
-        "e o nível de dificuldade correspondentes, e entregue gabarito comentado ao final."
-    )
-
-    foco_texto = (
-        disciplina_ou_foco.strip()
-        if disciplina_ou_foco.strip()
-        else "Principais conteúdos cobrados na última prova e no edital."
-    )
-    partes = [
-        f"Nome do concurso / prova digitado: {termo}",
-        f"Quantidade de questões: {quantidade_questoes}",
-        f"Assunto / Disciplina / Foco pedido: {foco_texto}",
-    ]
-    if edital:
-        partes.append(f"Edital verticalizado absorvido:\n{edital_ctx}")
-    if contexto_pdf.strip():
-        partes.append(f"PDF complementar:\n{contexto_pdf[:10000]}")
-
-    partes.append(
-        "1. Identifique brevemente a última prova encontrada para o nome digitado e como ela cobra o tema.\n"
-        "2. Monte as questões numeradas de 1 até a quantidade solicitada.\n"
-        "3. Apresente o gabarito comentado ao final."
-    )
-
-    resultado = _executar_geracao(
-        client=client,
-        contents="\n\n".join(partes),
-        system_instruction=system_instruction,
-        usar_busca=True,
-    )
-    registrar_historico(
-        "simulado_por_nome",
-        termo,
-        f"{quantidade_questoes} questões | {foco_texto}",
-        resultado,
-        caminho_db,
-    )
-    return resultado
+    system_
