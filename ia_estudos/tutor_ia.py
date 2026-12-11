@@ -24,6 +24,52 @@ def obter_cliente() -> genai.Client:
     return genai.Client(api_key=chave)
 
 
+def _executar_geracao(
+    client: genai.Client,
+    contents: str,
+    system_instruction: str,
+    usar_busca: bool = False,
+    json_output: bool = False,
+) -> str:
+    """Executa a geração com fallback sem busca caso a cota de Grounding (429) estoure."""
+    config_kwargs: Dict[str, Any] = {
+        "system_instruction": system_instruction,
+    }
+    if json_output:
+        config_kwargs["response_mime_type"] = "application/json"
+    if usar_busca:
+        config_kwargs["tools"] = [{"google_search": {}}]
+
+    try:
+        resp = client.models.generate_content(
+            model=MODELO_PADRAO,
+            contents=contents,
+            config=types.GenerateContentConfig(**config_kwargs),
+        )
+        return (resp.text or "").strip()
+    except Exception as exc:
+        msg = str(exc)
+        if usar_busca and ("429" in msg or "RESOURCE_EXHAUSTED" in msg):
+            config_kwargs.pop("tools", None)
+            try:
+                resp = client.models.generate_content(
+                    model=MODELO_PADRAO,
+                    contents=contents,
+                    config=types.GenerateContentConfig(**config_kwargs),
+                )
+                return (resp.text or "").strip()
+            except Exception as exc2:
+                msg = str(exc2)
+
+        if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
+            raise RuntimeError(
+                "Cota da API Gemini esgotada (429 RESOURCE_EXHAUSTED). "
+                "Verifique seu limite em ai.dev/rate-limit ou gere uma GEMINI_API_KEY "
+                "em um novo projeto do Google AI Studio e atualize no Environment do Render."
+            ) from exc
+        raise
+
+
 def inicializar_banco(caminho_db: str = "memoria_estudos.db") -> None:
     conn = sqlite3.connect(caminho_db)
     cur = conn.cursor()
@@ -135,15 +181,13 @@ def absorver_edital_verticalizado(
             "Retorne APENAS um JSON no formato:\n"
             '{"disciplinas": [{"nome": "Nome da Disciplina", "topicos": [{"titulo": "Tópico", "subtopicos": ["Item 1", "Item 2"]}]}]}'
         )
-        resp = client.models.generate_content(
-            model=MODELO_PADRAO,
+        raw_text = _executar_geracao(
+            client=client,
             contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                response_mime_type="application/json",
-            ),
+            system_instruction=system_instruction,
+            usar_busca=False,
+            json_output=True,
         )
-        raw_text = (resp.text or "").strip()
         try:
             dados = json.loads(raw_text)
         except json.JSONDecodeError:
@@ -258,15 +302,12 @@ def buscar_e_retornar_por_nome(
     system_instruction = (
         "Você é um assistente especialista em pesquisa, análise de provas e preparação para concursos. "
         "Quando o usuário digitar um nome (como um concurso, prova, banca, órgão, lei ou tema), "
-        "faça uma busca completa e entregue um retorno excelente, bem estruturado, direto e confiável. "
+        "entregue um retorno excelente, bem estruturado, direto e confiável. "
         "Se for um concurso ou prova (ex.: PMPE 2024, PF 2023), identifique a última prova/edição relevante, "
-        "banca, estrutura/disciplinas cobradas, estilo de cobrança e pontos de atenção. "
-        "Se não tiver certeza de algum detalhe específico, deixe claro o que foi confirmado e o que precisa conferir no edital/prova oficial."
+        "banca, estrutura/disciplinas cobradas, estilo de cobrança e pontos de atenção."
     )
 
-    partes = [
-        f"Nome digitado para busca: {termo}",
-    ]
+    partes = [f"Nome digitado para busca: {termo}"]
     if foco_extra.strip():
         partes.append(f"Direcionamento adicional pedido: {foco_extra.strip()}")
     if edital:
@@ -282,15 +323,12 @@ def buscar_e_retornar_por_nome(
         "4. Roteiro prático imediato de estudo ou próximos passos"
     )
 
-    resp = client.models.generate_content(
-        model=MODELO_PADRAO,
+    resultado = _executar_geracao(
+        client=client,
         contents="\n\n".join(partes),
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            tools=[{"google_search": {}}],
-        ),
+        system_instruction=system_instruction,
+        usar_busca=True,
     )
-    resultado = (resp.text or "").strip()
     registrar_historico("busca_por_nome", termo, foco_extra.strip() or termo, resultado, caminho_db)
     return resultado
 
@@ -324,15 +362,12 @@ def responder_aula_focada(
     if contexto_pdf.strip():
         partes_prompt.append(f"Material PDF de referência (use apenas o pertinente ao pedido):\n{contexto_pdf[:14000]}")
 
-    resp = client.models.generate_content(
-        model=MODELO_PADRAO,
+    resultado = _executar_geracao(
+        client=client,
         contents="\n\n".join(partes_prompt),
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            tools=[{"google_search": {}}],
-        ),
+        system_instruction=system_instruction,
+        usar_busca=False,
     )
-    resultado = (resp.text or "").strip()
     registrar_historico("aula_focada", ref_nome, assunto.strip(), resultado, caminho_db)
     return resultado
 
@@ -353,13 +388,17 @@ def gerar_simulado_por_nome(
     edital_ctx = _resumo_edital_para_contexto(edital, max_chars=9000)
 
     system_instruction = (
-        "Você é um elaborador de simulados especializado em buscar a última prova aplicada do nome/concurso "
-        "informado pelo usuário e criar um simulado fiel a esse padrão. "
-        "Use a busca para identificar informações reais da última prova do concurso/nome digitado, "
-        "mantenha o estilo de cobrança e o nível de dificuldade correspondentes, e entregue gabarito comentado ao final."
+        "Você é um elaborador de simulados especializado na última prova aplicada do nome/concurso "
+        "informado pelo usuário e cria um simulado fiel a esse padrão. "
+        "Identifique a última prova do concurso/nome digitado, mantenha o estilo de cobrança "
+        "e o nível de dificuldade correspondentes, e entregue gabarito comentado ao final."
     )
 
-    foco_texto = disciplina_ou_foco.strip() if disciplina_ou_foco.strip() else "Principais conteúdos cobrados na última prova e no edital."
+    foco_texto = (
+        disciplina_ou_foco.strip()
+        if disciplina_ou_foco.strip()
+        else "Principais conteúdos cobrados na última prova e no edital."
+    )
     partes = [
         f"Nome do concurso / prova digitado: {termo}",
         f"Quantidade de questões: {quantidade_questoes}",
@@ -376,15 +415,12 @@ def gerar_simulado_por_nome(
         "3. Apresente o gabarito comentado ao final."
     )
 
-    resp = client.models.generate_content(
-        model=MODELO_PADRAO,
+    resultado = _executar_geracao(
+        client=client,
         contents="\n\n".join(partes),
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            tools=[{"google_search": {}}],
-        ),
+        system_instruction=system_instruction,
+        usar_busca=True,
     )
-    resultado = (resp.text or "").strip()
     registrar_historico(
         "simulado_por_nome",
         termo,
