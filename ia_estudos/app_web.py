@@ -2,18 +2,17 @@ import streamlit as st
 
 from tutor_ia import (
     absorver_edital_verticalizado,
-    buscar_e_retornar_por_nome,
     extrair_texto_pdf,
-    gerar_simulado_por_nome,
+    gerar_aula_sobre_erros,
+    gerar_simulado_estruturado,
     inicializar_banco,
     obter_chave_api,
     obter_edital_salvo,
-    responder_aula_focada,
 )
 
 
 st.set_page_config(
-    page_title="Professor de Ensino Preciso",
+    page_title="IA do Mathews — Simulados e Aula nos Erros",
     layout="wide",
 )
 
@@ -25,26 +24,34 @@ if "nome_pdf" not in st.session_state:
     st.session_state.nome_pdf = ""
 if "tema_ativo" not in st.session_state:
     st.session_state.tema_ativo = "Direito Penal Militar"
+if "questoes_simulado" not in st.session_state:
+    st.session_state.questoes_simulado = []
+if "simulado_corrigido" not in st.session_state:
+    st.session_state.simulado_corrigido = False
+if "resultado_correcao" not in st.session_state:
+    st.session_state.resultado_correcao = None
+if "aula_erros_texto" not in st.session_state:
+    st.session_state.aula_erros_texto = ""
 
-st.title("Professor — Ensino Preciso")
+st.title("IA do Mathews — Simulados (até 60 questões) + Aula sobre os Erros")
 
 if not obter_chave_api():
     st.warning(
-        "Chave da API Gemini não configurada. Configure a variável de ambiente `GEMINI_API_KEY` "
+        "Chave da API Gemini não configurada. Configure a variável `GEMINI_API_KEY` "
         "no painel do Render (aba Environment) e aguarde o deploy."
     )
 
 with st.sidebar:
-    st.header("Tema / Referência")
+    st.header("Configuração de Estudo")
     tema_global = st.text_input(
-        "Assunto, disciplina ou referência",
+        "Tema, disciplina ou concurso",
         value=st.session_state.tema_ativo,
-        placeholder="Ex.: Direito Penal Militar, Crase, Atos Administrativos...",
+        placeholder="Ex.: PMAL, Direito Penal Militar, Português...",
     )
     st.session_state.tema_ativo = tema_global
 
-    st.subheader("Seu PDF")
-    pdf_upload = st.file_uploader("Upload", type=["pdf"], help="Material de apoio para o ensino.")
+    st.subheader("PDF de Apoio (Opcional)")
+    pdf_upload = st.file_uploader("Enviar PDF", type=["pdf"])
     if pdf_upload is not None:
         if pdf_upload.name != st.session_state.nome_pdf:
             st.session_state.texto_pdf = extrair_texto_pdf(pdf_upload.getvalue())
@@ -57,141 +64,207 @@ with st.sidebar:
     total_disciplinas = len(edital_ativo["disciplinas"]) if edital_ativo else 0
 
     col_m1, col_m2 = st.columns(2)
-    col_m1.metric("Tema atual", st.session_state.tema_ativo or "—")
+    col_m1.metric("Tema", st.session_state.tema_ativo or "—")
     col_m2.metric("Disciplinas", total_disciplinas)
 
-aba_ensino, aba_aula, aba_simulados, aba_edital = st.tabs(
+aba_simulado, aba_edital = st.tabs(
     [
-        "Ensinar Assunto",
-        "Aula Focada",
-        "Simulados",
+        "Simulados e Aula nos Erros",
         "Edital Verticalizado",
     ]
 )
 
-with aba_ensino:
-    st.subheader("Ensino completo e preciso do assunto")
-    assunto_ensino = st.text_input(
-        "Digite o assunto ou tema para a IA ensinar",
-        value=st.session_state.tema_ativo,
-        key="input_assunto_ensino",
-        placeholder="Ex.: Crime militar próprio e impróprio, Crase, Competência administrativa...",
-    )
-    detalhe_ensino = st.text_input(
-        "Ponto específico que você quer que a IA explique com precisão (opcional)",
-        placeholder="Ex.: critérios de classificação, exceções ou diferenças essenciais",
-    )
+with aba_simulado:
+    st.subheader("1. Gerar Simulado (1 a 60 questões)")
+    col_t1, col_t2 = st.columns([2, 1])
+    with col_t1:
+        nome_simulado = st.text_input(
+            "Assunto, disciplina ou concurso do simulado",
+            value=st.session_state.tema_ativo,
+            placeholder="Ex.: Direito Constitucional, PMAL, Crase...",
+        )
+    with col_t2:
+        estilo_prova = st.selectbox(
+            "Estilo das questões",
+            options=[
+                "Múltipla Escolha (A, B, C, D, E)",
+                "Certo / Errado (Estilo Cebraspe)",
+            ],
+        )
 
-    if st.button("Ensinar com precisão", type="primary"):
-        st.session_state.tema_ativo = assunto_ensino
-        if not assunto_ensino.strip():
-            st.error("Digite um assunto para a IA ensinar.")
-        else:
-            with st.spinner(f"Preparando explicação precisa sobre '{assunto_ensino.strip()}'..."):
-                try:
-                    explicacao = buscar_e_retornar_por_nome(
-                        nome_digitado=assunto_ensino,
-                        foco_extra=detalhe_ensino,
-                        contexto_pdf=st.session_state.texto_pdf,
-                    )
-                    st.markdown(explicacao)
-                except Exception as exc:
-                    st.error(f"Erro ao ensinar: {exc}")
-
-with aba_aula:
-    st.subheader("1. O que você quer aprender?")
-    contexto_aula = st.text_input(
-        "Referência / contexto (opcional)",
-        value=st.session_state.tema_ativo,
-        placeholder="Ex.: Direito Administrativo ou deixe em branco",
-    )
-    assunto = st.text_area(
-        "Assunto, conceito ou dúvida (a IA vai APENAS ensinar o que você pedir)",
-        height=120,
-        placeholder="Ex.: Explique apenas os requisitos do ato administrativo de forma objetiva e exata.",
-    )
-    estilo = st.selectbox(
-        "Estilo de ensino",
-        options=[
-            "Ensino direto, exato e focado estritamente no pedido",
-            "Ensino detalhado do fundamento à aplicação, com exemplos e exceções exatas",
-            "Resumo conceitual preciso para revisão",
-        ],
-    )
-
-    if st.button("Gerar aula focada", type="primary"):
-        if not assunto.strip():
-            st.error("Digite o assunto ou a dúvida que você quer aprender.")
-        else:
-            with st.spinner("Ensinando o conteúdo solicitado..."):
-                try:
-                    resposta = responder_aula_focada(
-                        concurso_chave=contexto_aula,
-                        assunto=assunto,
-                        estilo=estilo,
-                        contexto_pdf=st.session_state.texto_pdf,
-                    )
-                    st.markdown(resposta)
-                except Exception as exc:
-                    st.error(f"Erro ao gerar aula: {exc}")
-
-with aba_simulados:
-    st.subheader("Simulados (somente quando você pedir aqui)")
-    nome_simulado = st.text_input(
-        "Assunto, disciplina ou prova do simulado",
-        value=st.session_state.tema_ativo,
-        placeholder="Ex.: Direito Penal Militar, Direito Constitucional...",
-    )
-
-    col_s1, col_s2 = st.columns([1, 2])
-    with col_s1:
-        qtd_questoes = st.slider("Quantidade de questões", min_value=3, max_value=20, value=5)
-    with col_s2:
+    col_q1, col_q2 = st.columns([1, 2])
+    with col_q1:
+        qtd_questoes = st.number_input(
+            "Quantidade de questões (máx. 60)",
+            min_value=1,
+            max_value=60,
+            value=10,
+            step=1,
+        )
+    with col_q2:
         foco_simulado = st.text_input(
             "Subtema específico (opcional)",
-            placeholder="Ex.: Crimes contra a administração militar ou deixe em branco",
+            placeholder="Ex.: Atos administrativos, Concordância verbal ou deixe em branco",
         )
 
     if st.button("Gerar simulado", type="primary"):
         st.session_state.tema_ativo = nome_simulado
         if not nome_simulado.strip():
-            st.error("Digite o assunto ou prova para gerar o simulado.")
+            st.error("Digite o assunto ou concurso para gerar o simulado.")
         else:
-            with st.spinner("Montando simulado..."):
+            with st.spinner(
+                f"Gerando {int(qtd_questoes)} questão(ões) de '{nome_simulado.strip()}'..."
+            ):
                 try:
-                    simulado_texto = gerar_simulado_por_nome(
+                    questoes = gerar_simulado_estruturado(
                         nome_concurso_ou_prova=nome_simulado,
-                        quantidade_questoes=qtd_questoes,
+                        quantidade_questoes=int(qtd_questoes),
+                        estilo_prova=estilo_prova,
                         disciplina_ou_foco=foco_simulado,
                         contexto_pdf=st.session_state.texto_pdf,
                     )
-                    st.markdown(simulado_texto)
+                    st.session_state.questoes_simulado = questoes
+                    st.session_state.simulado_corrigido = False
+                    st.session_state.resultado_correcao = None
+                    st.session_state.aula_erros_texto = ""
+                    st.rerun()
                 except Exception as exc:
-                    st.error(f"Erro ao criar simulado: {exc}")
+                    st.error(f"Erro ao gerar simulado: {exc}")
+
+    questoes_atuais = st.session_state.questoes_simulado
+    if questoes_atuais:
+        st.divider()
+        st.subheader(f"2. Resolva o Simulado ({len(questoes_atuais)} questões)")
+
+        with st.form("form_resolucao_simulado"):
+            for q in questoes_atuais:
+                st.markdown(f"**Questão {q['numero']}** — *{q['topico']}*")
+                st.write(q["enunciado"])
+                opcoes = ["Deixar em branco"] + q["alternativas"]
+                st.radio(
+                    f"Sua resposta da Questão {q['numero']}",
+                    options=opcoes,
+                    key=f"resp_q_{q['numero']}",
+                    label_visibility="collapsed",
+                )
+                st.markdown("---")
+
+            enviar_correcao = st.form_submit_button("Finalizar e corrigir simulado", type="primary")
+
+        if enviar_correcao:
+            acertos = 0
+            erros_lista = []
+            detalhes = []
+
+            for q in questoes_atuais:
+                escolha = st.session_state.get(f"resp_q_{q['numero']}", "Deixar em branco")
+                if escolha == "Deixar em branco":
+                    letra_ou_valor = ""
+                elif q["gabarito"] in ("Certo", "Errado"):
+                    letra_ou_valor = escolha
+                else:
+                    letra_ou_valor = escolha[0].upper()
+
+                acertou = letra_ou_valor == q["gabarito"]
+                if acertou:
+                    acertos += 1
+                else:
+                    erros_lista.append(
+                        {
+                            "questao": q,
+                            "resposta_usuario": escolha if escolha != "Deixar em branco" else "Em branco",
+                        }
+                    )
+
+                detalhes.append(
+                    {
+                        "numero": q["numero"],
+                        "topico": q["topico"],
+                        "acertou": acertou,
+                        "marcada": escolha,
+                        "gabarito": q["gabarito"],
+                        "explicacao_curta": q["explicacao_curta"],
+                    }
+                )
+
+            st.session_state.simulado_corrigido = True
+            st.session_state.resultado_correcao = {
+                "total": len(questoes_atuais),
+                "acertos": acertos,
+                "erros": erros_lista,
+                "detalhes": detalhes,
+            }
+            st.session_state.aula_erros_texto = ""
+
+    if st.session_state.simulado_corrigido and st.session_state.resultado_correcao:
+        res = st.session_state.resultado_correcao
+        total = res["total"]
+        acertos = res["acertos"]
+        qtd_erros = len(res["erros"])
+        aproveitamento = (acertos / total * 100) if total else 0.0
+
+        st.divider()
+        st.subheader("3. Resultado da Correção")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Acertos", f"{acertos}/{total}")
+        c2.metric("Erros / Em branco", qtd_erros)
+        c3.metric("Aproveitamento", f"{aproveitamento:.1f}%")
+
+        with st.expander("Ver gabarito questão por questão", expanded=False):
+            for item in res["detalhes"]:
+                status = "ACERTOU" if item["acertou"] else "ERROU"
+                st.markdown(
+                    f"- **Q{item['numero']} ({status})** — *{item['topico']}* | "
+                    f"Sua resposta: `{item['marcada']}` | Gabarito: `{item['gabarito']}`"
+                )
+                if item["explicacao_curta"]:
+                    st.caption(item["explicacao_curta"])
+
+        if qtd_erros == 0:
+            st.success("Parabéns! Você acertou 100% das questões deste simulado.")
+        else:
+            st.warning(
+                f"Você errou ou deixou em branco {qtd_erros} questão(ões). "
+                "Clique abaixo para receber uma aula precisa focada apenas nos seus erros."
+            )
+            if st.button("Gerar aula precisa sobre os meus erros", type="primary"):
+                with st.spinner("Preparando aula focada exclusivamente nos erros cometidos..."):
+                    try:
+                        aula_gerada = gerar_aula_sobre_erros(
+                            tema_simulado=st.session_state.tema_ativo,
+                            questoes_erradas=res["erros"],
+                            contexto_pdf=st.session_state.texto_pdf,
+                        )
+                        st.session_state.aula_erros_texto = aula_gerada
+                    except Exception as exc:
+                        st.error(f"Erro ao gerar aula dos erros: {exc}")
+
+        if st.session_state.aula_erros_texto:
+            st.divider()
+            st.subheader("4. Aula Focada nos Seus Erros")
+            st.markdown(st.session_state.aula_erros_texto)
 
 with aba_edital:
     nome_edital_ref = st.text_input(
-        "Nome do edital / programa verticalizado",
+        "Nome do edital / referência",
         value=st.session_state.tema_ativo,
-        placeholder="Ex.: Programa de Estudos, Edital...",
+        placeholder="Ex.: PMAL, CBMAL...",
     )
-    st.subheader(f"Conteúdo Verticalizado — {nome_edital_ref or 'Geral'}")
-    st.write(
-        "Envie o PDF ou cole o texto do conteúdo programático para organizar as disciplinas e tópicos."
-    )
+    st.subheader(f"Edital Verticalizado — {nome_edital_ref or 'Geral'}")
+    st.write("Envie o PDF ou cole o texto do edital para que os simulados sigam os tópicos exatos.")
 
     titulo_edital = st.text_input(
         "Título / identificação",
-        value=f"Programa {nome_edital_ref}".strip(),
+        value=f"Edital {nome_edital_ref}".strip(),
     )
-    edital_pdf = st.file_uploader("Enviar PDF", type=["pdf"], key="upload_edital_pdf")
+    edital_pdf = st.file_uploader("Enviar PDF do edital", type=["pdf"], key="upload_edital_pdf")
     texto_colado = st.text_area(
-        "Ou cole o texto aqui",
+        "Ou cole o texto do edital aqui",
         height=180,
         placeholder="Cole aqui o conteúdo programático...",
     )
 
-    if st.button("Absorver conteúdo verticalizado", type="primary"):
+    if st.button("Absorver edital verticalizado", type="primary"):
         chave_edital = nome_edital_ref.strip() or "Geral"
         st.session_state.tema_ativo = chave_edital
         texto_final_edital = ""
@@ -211,20 +284,20 @@ with aba_edital:
                 try:
                     resultado_edital = absorver_edital_verticalizado(
                         concurso_chave=chave_edital,
-                        titulo_edital=titulo_edital.strip() or f"Programa {chave_edital}",
+                        titulo_edital=titulo_edital.strip() or f"Edital {chave_edital}",
                         texto_edital=texto_final_edital,
                     )
                     st.success(
-                        f"Conteúdo absorvido ({resultado_edital['blocos_processados']} bloco(s) processado(s))."
+                        f"Edital absorvido ({resultado_edital['blocos_processados']} bloco(s) processado(s))."
                     )
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"Erro ao absorver conteúdo: {exc}")
+                    st.error(f"Erro ao absorver edital: {exc}")
 
     st.divider()
     edital_salvo = obter_edital_salvo(nome_edital_ref)
     if not edital_salvo:
-        st.info("Nenhum conteúdo verticalizado salvo para esse tema ainda.")
+        st.info("Nenhum edital verticalizado salvo para essa referência ainda.")
     else:
         st.markdown(f"### Conteúdos — {edital_salvo['titulo_edital']}")
         st.caption(f"Última atualização: {edital_salvo['atualizado_em']}")
@@ -237,4 +310,4 @@ with aba_edital:
                         for sub in subtopicos:
                             st.markdown(f"- {sub}")
                     else:
-                        st.markdown("- Conteúdo conforme o programa")
+                        st.markdown("- Conteúdo conforme o edital")
