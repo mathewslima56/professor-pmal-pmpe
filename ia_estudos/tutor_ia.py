@@ -28,7 +28,6 @@ def _executar_geracao(
     client: genai.Client,
     contents: str,
     system_instruction: str,
-    usar_busca: bool = False,
     json_output: bool = False,
 ) -> str:
     config_kwargs: Dict[str, Any] = {
@@ -36,8 +35,6 @@ def _executar_geracao(
     }
     if json_output:
         config_kwargs["response_mime_type"] = "application/json"
-    if usar_busca:
-        config_kwargs["tools"] = [{"google_search": {}}]
 
     try:
         resp = client.models.generate_content(
@@ -48,18 +45,6 @@ def _executar_geracao(
         return (resp.text or "").strip()
     except Exception as exc:
         msg = str(exc)
-        if usar_busca and ("429" in msg or "RESOURCE_EXHAUSTED" in msg):
-            config_kwargs.pop("tools", None)
-            try:
-                resp = client.models.generate_content(
-                    model=MODELO_PADRAO,
-                    contents=contents,
-                    config=types.GenerateContentConfig(**config_kwargs),
-                )
-                return (resp.text or "").strip()
-            except Exception as exc2:
-                msg = str(exc2)
-
         if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
             raise RuntimeError(
                 "Cota da API Gemini esgotada (429 RESOURCE_EXHAUSTED). "
@@ -168,14 +153,13 @@ def absorver_edital_verticalizado(
 
     system_instruction = (
         "Você é um especialista em organização de editais de concursos públicos. "
-        "Sua tarefa é absorver integralmente o trecho do edital fornecido e extrair os conteúdos programáticos "
-        "de forma verticalizada (Disciplina -> Tópico -> Subtópicos/Itens cobrados). "
-        "Não omita tópicos ou subtópicos presentes no trecho. Responda exclusivamente em JSON válido."
+        "Extraia os conteúdos programáticos de forma verticalizada (Disciplina -> Tópico -> Subtópicos). "
+        "Responda exclusivamente em JSON válido."
     )
 
     for i, bloco in enumerate(blocos, start=1):
         prompt = (
-            f"Concurso / Busca: {concurso_chave}\n"
+            f"Concurso / Referência: {concurso_chave}\n"
             f"Trecho {i} de {len(blocos)} do edital:\n\n{bloco}\n\n"
             "Retorne APENAS um JSON no formato:\n"
             '{"disciplinas": [{"nome": "Nome da Disciplina", "topicos": [{"titulo": "Tópico", "subtopicos": ["Item 1", "Item 2"]}]}]}'
@@ -184,7 +168,6 @@ def absorver_edital_verticalizado(
             client=client,
             contents=prompt,
             system_instruction=system_instruction,
-            usar_busca=False,
             json_output=True,
         )
         try:
@@ -270,9 +253,9 @@ def obter_edital_salvo(
     }
 
 
-def _resumo_edital_para_contexto(edital: Optional[Dict[str, Any]], max_chars: int = 12000) -> str:
+def _resumo_edital_para_contexto(edital: Optional[Dict[str, Any]], max_chars: int = 10000) -> str:
     if not edital:
-        return "Nenhum edital verticalizado cadastrado ainda para esta busca."
+        return "Nenhum edital verticalizado cadastrado para esta referência."
     linhas: List[str] = [f"Edital absorvido: {edital['titulo_edital']}"]
     for disc in edital.get("disciplinas", []):
         linhas.append(f"\nDisciplina: {disc['nome']}")
@@ -280,115 +263,222 @@ def _resumo_edital_para_contexto(edital: Optional[Dict[str, Any]], max_chars: in
             linhas.append(f"  - {top['titulo']}")
             for sub in top.get("subtopicos", []):
                 linhas.append(f"    * {sub}")
-    texto = "\n".join(linhas)
-    return texto[:max_chars]
+    return "\n".join(linhas)[:max_chars]
 
 
-def buscar_e_retornar_por_nome(
-    nome_digitado: str,
-    foco_extra: str = "",
-    contexto_pdf: str = "",
-    caminho_db: str = "memoria_estudos.db",
-) -> str:
-    """Ensina com precisão o tema, conceito ou concurso informado, sem gerar simulado."""
-    termo = nome_digitado.strip()
-    if not termo:
-        raise ValueError("Digite um assunto ou nome para estudar.")
+def _limpar_json_bruto(texto: str) -> str:
+    limpo = texto.strip()
+    if limpo.startswith("```"):
+        linhas = limpo.splitlines()
+        if linhas and linhas[0].startswith("```"):
+            linhas = linhas[1:]
+        if linhas and linhas[-1].strip() == "```":
+            linhas = linhas[:-1]
+        limpo = "\n".join(linhas).strip()
+    return limpo
 
-    client = obter_cliente()
-    edital = obter_edital_salvo(termo, caminho_db)
-    edital_ctx = _resumo_edital_para_contexto(edital, max_chars=9000)
 
+def _gerar_lote_questoes(
+    client: genai.Client,
+    termo: str,
+    foco_texto: str,
+    estilo_prova: str,
+    inicio_num: int,
+    qtd_lote: int,
+    edital_ctx: str,
+    contexto_pdf: str,
+) -> List[Dict[str, Any]]:
     system_instruction = (
-        "Você é um professor de altíssima precisão técnica e didática. "
-        "Seu único objetivo aqui é ENSINAR o assunto pedido com clareza, exatidão conceitual e rigor. "
-        "NÃO crie simulados, NÃO coloque lista de questões e NÃO invente informações. "
-        "Se algum detalhe específico não for certo ou depender de lei/edital/prova específica não informada, "
-        "declare isso com transparência em vez de supor. "
-        "Explique do fundamento ao detalhe essencial, com exemplos corretos e pontos de atenção."
+        "Você é uma banca examinadora rigorosa e tecnicamente precisa. "
+        "Elabore questões inéditas, claras, sem ambiguidade e fiéis à legislação/doutrina vigente. "
+        "Responda EXCLUSIVAMENTE em JSON válido."
     )
 
-    partes = [f"Assunto / termo solicitado para ensino: {termo}"]
-    if foco_extra.strip():
-        partes.append(f"Ponto específico a ensinar: {foco_extra.strip()}")
-    if edital:
-        partes.append(f"Edital verticalizado salvo para referência:\n{edital_ctx}")
+    if "Certo / Errado" in estilo_prova:
+        regra_alternativas = (
+            'Cada questão deve ter exatamente 2 alternativas: ["Certo", "Errado"], '
+            'e o campo "gabarito" deve ser exatamente "Certo" ou "Errado".'
+        )
+    else:
+        regra_alternativas = (
+            'Cada questão deve ter exatamente 5 alternativas no formato '
+            '["A) ...", "B) ...", "C) ...", "D) ...", "E) ..."], '
+            'e o campo "gabarito" deve ser apenas a letra correta: "A", "B", "C", "D" ou "E".'
+        )
+
+    partes = [
+        f"Tema / Concurso / Prova: {termo}",
+        f"Disciplina / Foco: {foco_texto}",
+        f"Formato das questões: {estilo_prova}",
+        f"Gere exatamente {qtd_lote} questões, numeradas sequencialmente a partir do número {inicio_num} até {inicio_num + qtd_lote - 1}.",
+        regra_alternativas,
+        f"Edital de referência:\n{edital_ctx}",
+    ]
     if contexto_pdf.strip():
-        partes.append(f"Material em PDF anexado:\n{contexto_pdf[:12000]}")
+        partes.append(f"Material PDF de apoio:\n{contexto_pdf[:10000]}")
 
     partes.append(
-        "Estruture a aula/explicação de forma limpa e precisa:\n"
-        "1. Conceito central e definição exata\n"
-        "2. Como funciona na prática (regras, elementos ou etapas essenciais)\n"
-        "3. Exemplos claros e precisos\n"
-        "4. Diferenças importantes, exceções e pontos de atenção (sem gerar questões ou simulado)"
+        "Retorne APENAS um JSON válido com esta estrutura exata:\n"
+        '{"questoes": [{"numero": 1, "topico": "Subtema específico da questão", '
+        '"enunciado": "Texto completo da questão", '
+        '"alternativas": ["A) ...", "B) ...", "C) ...", "D) ...", "E) ..."], '
+        '"gabarito": "A", '
+        '"explicacao_curta": "Fundamento objetivo da resposta correta"}]}'
     )
 
-    resultado = _executar_geracao(
+    raw = _executar_geracao(
         client=client,
         contents="\n\n".join(partes),
         system_instruction=system_instruction,
-        usar_busca=False,
+        json_output=True,
     )
-    registrar_historico("ensino_tema", termo, foco_extra.strip() or termo, resultado, caminho_db)
-    return resultado
+    dados = json.loads(_limpar_json_bruto(raw))
+    questoes_brutas = dados.get("questoes", [])
+
+    questoes_validas: List[Dict[str, Any]] = []
+    for idx, q in enumerate(questoes_brutas):
+        num = inicio_num + idx
+        alternativas = [str(a).strip() for a in q.get("alternativas", []) if str(a).strip()]
+        gabarito = str(q.get("gabarito", "")).strip()
+        if "Certo / Errado" in estilo_prova:
+            if not alternativas:
+                alternativas = ["Certo", "Errado"]
+            gabarito = "Certo" if gabarito.lower().startswith("c") else "Errado"
+        else:
+            if gabarito:
+                gabarito = gabarito[0].upper()
+
+        questoes_validas.append(
+            {
+                "numero": num,
+                "topico": str(q.get("topico", foco_texto)).strip() or foco_texto,
+                "enunciado": str(q.get("enunciado", "")).strip(),
+                "alternativas": alternativas,
+                "gabarito": gabarito,
+                "explicacao_curta": str(q.get("explicacao_curta", "")).strip(),
+            }
+        )
+    return questoes_validas
 
 
-def responder_aula_focada(
-    concurso_chave: str,
-    assunto: str,
-    estilo: str,
-    contexto_pdf: str = "",
-    caminho_db: str = "memoria_estudos.db",
-) -> str:
-    """Ensina estritamente o assunto ou dúvida pedida, com máxima precisão e sem simulados."""
-    client = obter_cliente()
-    ref_nome = concurso_chave.strip() or "Geral"
-    edital = obter_edital_salvo(ref_nome, caminho_db)
-    edital_ctx = _resumo_edital_para_contexto(edital)
-
-    system_instruction = (
-        "Você é um professor rigoroso, objetivo e tecnicamente preciso. "
-        "REGRA ABSOLUTA: APENAS ENSINE o que foi pedido. "
-        "Não crie simulados, não faça perguntas de prova no final, não divague para outros assuntos "
-        "e não acrescente tópicos paralelos que não tenham sido solicitados. "
-        "Seja exato nos conceitos e indique claramente quando algo exigir verificação em fonte oficial."
-    )
-
-    partes_prompt = [
-        f"Contexto de estudo: {ref_nome}.",
-        f"Estilo e profundidade de ensino: {estilo}.",
-        f"Pedido exato (ensine SOMENTE isto com precisão):\n{assunto.strip()}",
-    ]
-    if edital:
-        partes_prompt.append(f"Edital verticalizado absorvido:\n{edital_ctx}")
-    if contexto_pdf.strip():
-        partes_prompt.append(f"Material PDF de referência (use apenas o pertinente ao pedido):\n{contexto_pdf[:14000]}")
-
-    resultado = _executar_geracao(
-        client=client,
-        contents="\n\n".join(partes_prompt),
-        system_instruction=system_instruction,
-        usar_busca=False,
-    )
-    registrar_historico("aula_focada", ref_nome, assunto.strip(), resultado, caminho_db)
-    return resultado
-
-
-def gerar_simulado_por_nome(
+def gerar_simulado_estruturado(
     nome_concurso_ou_prova: str,
     quantidade_questoes: int,
+    estilo_prova: str = "Múltipla Escolha (A, B, C, D, E)",
     disciplina_ou_foco: str = "",
     contexto_pdf: str = "",
     caminho_db: str = "memoria_estudos.db",
-) -> str:
-    """Gera simulado exclusivamente quando solicitado na aba de simulados."""
+) -> List[Dict[str, Any]]:
+    """Gera entre 1 e 60 questões estruturadas para resolução e correção posterior."""
     termo = nome_concurso_ou_prova.strip()
     if not termo:
-        raise ValueError("Digite o tema, concurso ou prova para gerar o simulado.")
+        raise ValueError("Digite o assunto, disciplina ou concurso para gerar o simulado.")
 
+    qtd = max(1, min(60, int(quantidade_questoes)))
     client = obter_cliente()
     edital = obter_edital_salvo(termo, caminho_db)
-    edital_ctx = _resumo_edital_para_contexto(edital, max_chars=9000)
+    edital_ctx = _resumo_edital_para_contexto(edital, max_chars=8000)
+    foco_texto = disciplina_ou_foco.strip() or f"Conteúdos principais de {termo}"
 
-    system_
+    # Divide em lotes de até 20 questões para manter alta qualidade e evitar corte de JSON até 60 questões
+    tamanho_lote = 20
+    todas_questoes: List[Dict[str, Any]] = []
+    numero_atual = 1
+
+    while len(todas_questoes) < qtd:
+        faltam = qtd - len(todas_questoes)
+        qtd_este_lote = min(tamanho_lote, faltam)
+        lote = _gerar_lote_questoes(
+            client=client,
+            termo=termo,
+            foco_texto=foco_texto,
+            estilo_prova=estilo_prova,
+            inicio_num=numero_atual,
+            qtd_lote=qtd_este_lote,
+            edital_ctx=edital_ctx,
+            contexto_pdf=contexto_pdf,
+        )
+        if not lote:
+            break
+        todas_questoes.extend(lote)
+        numero_atual = len(todas_questoes) + 1
+
+    todas_questoes = todas_questoes[:qtd]
+    resumo_registro = "\n".join(
+        [f"Q{q['numero']} [{q['topico']}]: {q['enunciado']} (Gab: {q['gabarito']})" for q in todas_questoes]
+    )
+    registrar_historico(
+        "simulado_estruturado",
+        termo,
+        f"{len(todas_questoes)} questões | {estilo_prova} | {foco_texto}",
+        resumo_registro,
+        caminho_db,
+    )
+    return todas_questoes
+
+
+def gerar_aula_sobre_erros(
+    tema_simulado: str,
+    questoes_erradas: List[Dict[str, Any]],
+    contexto_pdf: str = "",
+    caminho_db: str = "memoria_estudos.db",
+) -> str:
+    """Após corrigir o simulado, dá uma aula precisa focada exclusivamente nos erros do aluno."""
+    if not questoes_erradas:
+        return "Você não errou nenhuma questão neste simulado. Nenhuma aula de correção necessária!"
+
+    client = obter_cliente()
+    edital = obter_edital_salvo(tema_simulado, caminho_db)
+    edital_ctx = _resumo_edital_para_contexto(edital, max_chars=7000)
+
+    system_instruction = (
+        "Você é um professor de altíssima precisão técnica e didática. "
+        "O aluno acabou de fazer um simulado e errou questões específicas. "
+        "Sua tarefa é dar uma AULA COMPLETA E PRECISA focada EXCLUSIVAMENTE nos assuntos e erros cometidos. "
+        "NÃO crie novas questões, NÃO gere novo simulado e NÃO divague para assuntos que o aluno acertou. "
+        "Para cada erro: (1) explique o conceito/regra exata com rigor técnico, "
+        "(2) mostre exatamente por que a alternativa marcada pelo aluno está errada e por que o gabarito é o correto, "
+        "e (3) destaque a pegadinha para ele nunca mais errar."
+    )
+
+    blocos_erros: List[str] = []
+    for item in questoes_erradas:
+        q = item["questao"]
+        resp_usuario = item["resposta_usuario"] or "Deixada em branco"
+        alternativas_txt = "\n".join(q.get("alternativas", []))
+        blocos_erros.append(
+            f"### Questão {q['numero']} — Tópico: {q['topico']}\n"
+            f"Enunciado: {q['enunciado']}\n"
+            f"Alternativas:\n{alternativas_txt}\n"
+            f"Resposta marcada pelo aluno: {resp_usuario}\n"
+            f"Gabarito oficial: {q['gabarito']}\n"
+            f"Base do gabarito: {q.get('explicacao_curta', '')}"
+        )
+
+    partes = [
+        f"Tema do simulado: {tema_simulado}",
+        f"Total de questões erradas/não pontuadas: {len(questoes_erradas)}",
+        "Questões que o aluno errou:\n\n" + "\n\n---\n\n".join(blocos_erros),
+        f"Referência de edital:\n{edital_ctx}",
+    ]
+    if contexto_pdf.strip():
+        partes.append(f"Material PDF de referência:\n{contexto_pdf[:10000]}")
+
+    partes.append(
+        "Entregue agora a aula organizada por tópico/questão errada, com clareza absoluta, "
+        "precisão conceitual e sem gerar novas questões."
+    )
+
+    aula = _executar_geracao(
+        client=client,
+        contents="\n\n".join(partes),
+        system_instruction=system_instruction,
+    )
+    registrar_historico(
+        "aula_pos_erros",
+        tema_simulado,
+        f"Aula sobre {len(questoes_erradas)} erro(s)",
+        aula,
+        caminho_db,
+    )
+    return aula
