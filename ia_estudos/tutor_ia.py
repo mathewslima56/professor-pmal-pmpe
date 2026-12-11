@@ -9,7 +9,7 @@ from google.genai import types
 from pypdf import PdfReader
 
 
-MODELO_PADRAO = "gemini-2.5-flash"
+MODELO_PADRAO = "gemini-3.5-flash-lite"
 
 
 def obter_chave_api() -> Optional[str]:
@@ -140,7 +140,6 @@ def absorver_edital_verticalizado(
             contents=prompt,
             config=types.GenerateContentConfig(
                 system_instruction=system_instruction,
-                temperature=0.1,
                 response_mime_type="application/json",
             ),
         )
@@ -248,7 +247,6 @@ def buscar_e_retornar_por_nome(
     contexto_pdf: str = "",
     caminho_db: str = "memoria_estudos.db",
 ) -> str:
-    """Busca pelo nome digitado pelo usuário e retorna um dossiê completo, claro e útil."""
     termo = nome_digitado.strip()
     if not termo:
         raise ValueError("Digite um nome para buscar.")
@@ -289,7 +287,6 @@ def buscar_e_retornar_por_nome(
         contents="\n\n".join(partes),
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
-            temperature=0.25,
             tools=[{"google_search": {}}],
         ),
     )
@@ -332,7 +329,6 @@ def responder_aula_focada(
         contents="\n\n".join(partes_prompt),
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
-            temperature=0.2,
             tools=[{"google_search": {}}],
         ),
     )
@@ -348,7 +344,6 @@ def gerar_simulado_por_nome(
     contexto_pdf: str = "",
     caminho_db: str = "memoria_estudos.db",
 ) -> str:
-    """Busca a última prova do nome digitado pelo usuário e cria um simulado baseado nela."""
     termo = nome_concurso_ou_prova.strip()
     if not termo:
         raise ValueError("Digite o nome do concurso ou da prova para gerar o simulado.")
@@ -386,7 +381,6 @@ def gerar_simulado_por_nome(
         contents="\n\n".join(partes),
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
-            temperature=0.35,
             tools=[{"google_search": {}}],
         ),
     )
