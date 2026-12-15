@@ -1,6 +1,8 @@
 import json
 import os
+import re
 import sqlite3
+import unicodedata
 from datetime import datetime, timedelta
 
 from google import genai
@@ -33,7 +35,7 @@ LIMITE_MAX_QUESTOES = 50
 
 
 # ==============================================================================
-# 1. CONEXÃO COM A API E BANCO DE DADOS (REVISÃO ESPAÇADA)
+# 1. CONEXÃO COM A API, GERADOR DE PDF E BANCO DE DADOS (REVISÃO ESPAÇADA)
 # ==============================================================================
 def obter_api_key() -> str:
     try:
@@ -77,6 +79,134 @@ def chamar_gemini(prompt: str, temperatura: float = 0.4, json_mode: bool = False
             continue
 
     raise RuntimeError(f"Falha ao consultar a IA nos modelos disponíveis: {ultimo_erro}")
+
+
+def _texto_latin1_seguro(texto: str) -> str:
+    substituicoes = {
+        "—": "-",
+        "–": "-",
+        "“": '"',
+        "”": '"',
+        "‘": "'",
+        "’": "'",
+        "•": "*",
+        "…": "...",
+        "✅": "[OK]",
+        "❌": "[X]",
+        "🎓": "",
+        "📚": "",
+        "📝": "",
+        "🔁": "",
+        "🧠": "",
+        "🃏": "",
+    }
+    for k, v in substituicoes.items():
+        texto = texto.replace(k, v)
+    texto = re.sub(r"\*\*|\*|#|`", "", texto)
+    normalizado = unicodedata.normalize("NFKD", texto)
+    sem_acentos = "".join(c for c in normalizado if not unicodedata.combining(c))
+    return sem_acentos.encode("latin-1", errors="ignore").decode("latin-1")
+
+
+def _escapar_pdf(texto: str) -> str:
+    return texto.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def gerar_pdf_aula(titulo: str, subtitulo: str, conteudo_md: str) -> bytes:
+    """Gera um arquivo PDF válido com paginação automática para salvar a aula."""
+    linhas_pdf = []
+    cabecalho = [
+        _texto_latin1_seguro(titulo)[:85],
+        _texto_latin1_seguro(subtitulo)[:105],
+        f"Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M')}",
+        "-" * 88,
+    ]
+    linhas_pdf.extend(cabecalho)
+
+    for paragrafo in conteudo_md.splitlines():
+        limpo = _texto_latin1_seguro(paragrafo).strip()
+        if not limpo:
+            linhas_pdf.append("")
+            continue
+        palavras = limpo.split()
+        atual = ""
+        for p in palavras:
+            candidato = f"{atual} {p}".strip()
+            if len(candidato) <= 88:
+                atual = candidato
+            else:
+                linhas_pdf.append(atual)
+                atual = p
+        if atual:
+            linhas_pdf.append(atual)
+
+    linhas_por_pagina = 46
+    paginas_linhas = [
+        linhas_pdf[i : i + linhas_por_pagina]
+        for i in range(0, max(1, len(linhas_pdf)), linhas_por_pagina)
+    ]
+
+    objetos = []
+
+    def add_obj(corpo: str) -> int:
+        objetos.append(corpo)
+        return len(objetos)
+
+    catalog_id = add_obj("")
+    pages_id = add_obj("")
+    font_id = add_obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+
+    page_ids = []
+    for p_linhas in paginas_linhas:
+        stream_parts = ["BT", "/F1 10 Tf", "45 760 Td", "14 TL"]
+        for idx_l, linha in enumerate(p_linhas):
+            if idx_l == 0:
+                stream_parts.append("/F1 13 Tf")
+            elif idx_l == 1:
+                stream_parts.append("/F1 10 Tf")
+            elif idx_l == 2:
+                stream_parts.append("/F1 9 Tf")
+            elif idx_l == 4:
+                stream_parts.append("/F1 10 Tf")
+            stream_parts.append(f"({_escapar_pdf(linha)}) Tj")
+            stream_parts.append("T*")
+        stream_parts.append("ET")
+        stream_str = "\n".join(stream_parts)
+        stream_bytes = stream_str.encode("latin-1", errors="replace")
+        content_id = add_obj(
+            f"<< /Length {len(stream_bytes)} >>\nstream\n{stream_str}\nendstream"
+        )
+        page_id = add_obj(
+            f"<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 {font_id} 0 R >> >> /Contents {content_id} 0 R >>"
+        )
+        page_ids.append(page_id)
+
+    kids = " ".join(f"{pid} 0 R" for pid in page_ids)
+    objetos[pages_id - 1] = (
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>"
+    )
+    objetos[catalog_id - 1] = (
+        f"<< /Type /Catalog /Pages {pages_id} 0 R >>"
+    )
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for idx_o, obj_corpo in enumerate(objetos, start=1):
+        offsets.append(len(out))
+        out.extend(f"{idx_o} 0 obj\n{obj_corpo}\nendobj\n".encode("latin-1", errors="replace"))
+
+    xref_pos = len(out)
+    out.extend(f"xref\n0 {len(objetos) + 1}\n".encode("latin-1"))
+    out.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode("latin-1"))
+
+    out.extend(
+        f"trailer\n<< /Size {len(objetos) + 1} /Root {catalog_id} 0 R >>\n"
+        f"startxref\n{xref_pos}\n%%EOF\n".encode("latin-1")
+    )
+    return bytes(out)
 
 
 def init_db():
@@ -298,7 +428,7 @@ if not obter_api_key():
 aba_estudos, aba_simulado, aba_revisao = st.tabs(
     [
         "🧠 IA Focada em Estudos",
-        "📝 Simulados (Sem Em Branco + Anki)",
+        "📝 Simulados (Sem Em Branco + Aula + PDF + Anki)",
         "🔁 Revisão Espaçada",
     ]
 )
@@ -380,6 +510,19 @@ with aba_estudos:
         with st.container(border=True):
             st.markdown("### 📚 Explicação do Professor IA")
             st.markdown(st.session_state["aula_resposta"])
+            pdf_aula_bytes = gerar_pdf_aula(
+                titulo=f"Aula - {st.session_state['aula_pergunta_anterior'] or 'Estudo'}",
+                subtitulo=f"Banca: {banca_ativa}",
+                conteudo_md=st.session_state["aula_resposta"],
+            )
+            st.download_button(
+                label="📄 Baixar esta aula em PDF",
+                data=pdf_aula_bytes,
+                file_name=f"aula_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                key="btn_pdf_aula_estudos",
+            )
 
         with st.container(border=True):
             st.markdown("### ✍️ Sua vez (Estudo Ativo)")
@@ -420,10 +563,10 @@ with aba_estudos:
 
 
 # ==============================================================================
-# ABA 2: SIMULADOS (SEM OPÇÃO EM BRANCO + AULA PÓS-SIMULADO + ANKI)
+# ABA 2: SIMULADOS (SEM OPÇÃO EM BRANCO + AULA PÓS-SIMULADO + PDF + ANKI)
 # ==============================================================================
 with aba_simulado:
-    st.subheader("Simulado Direcionado (Resposta Obrigatória + Aula Pós-Prova + Anki)")
+    st.subheader("Simulado Direcionado (Resposta Obrigatória + Aula Pós-Prova + PDF + Anki)")
     st.info(
         "Neste simulado **não existe opção de deixar em branco**: todas as questões exigem marcação para treinar tomada de decisão. "
         "As questões são elaboradas com base no **concurso informado** e no padrão das **últimas 2 provas** desse concurso."
@@ -644,7 +787,7 @@ with aba_simulado:
                     st.markdown(f"**Fundamento:** {q['explicacao']}")
 
             # ==================================================================
-            # AULA DE CORREÇÃO E APROFUNDAMENTO PÓS-SIMULADO
+            # AULA DE CORREÇÃO E APROFUNDAMENTO PÓS-SIMULADO + DOWNLOAD EM PDF
             # ==================================================================
             st.divider()
             st.subheader("🎓 Aula do Professor: Por que você errou e como dominar")
@@ -697,6 +840,23 @@ with aba_simulado:
             if st.session_state["aula_pos_simulado"]:
                 with st.container(border=True):
                     st.markdown(st.session_state["aula_pos_simulado"])
+                    pdf_pos_simulado = gerar_pdf_aula(
+                        titulo="Aula Pos-Simulado - Correcao e Aprofundamento",
+                        subtitulo=(
+                            f"{st.session_state['simulado_banca']} | "
+                            f"{st.session_state['simulado_topico']} | "
+                            f"Aproveitamento: {taxa:.1f}%"
+                        ),
+                        conteudo_md=st.session_state["aula_pos_simulado"],
+                    )
+                    st.download_button(
+                        label="📄 Baixar Aula Pós-Simulado em PDF",
+                        data=pdf_pos_simulado,
+                        file_name=f"aula_pos_simulado_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key="btn_pdf_pos_simulado",
+                    )
 
             st.divider()
             st.subheader(
