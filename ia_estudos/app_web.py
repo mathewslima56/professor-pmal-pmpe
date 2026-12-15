@@ -26,6 +26,7 @@ DB_PATH = (
     else "memoria_estudos.db"
 )
 MODELOS_FALLBACK = ["gemini-2.5-flash", "gemini-2.0-flash"]
+LIMITE_MAX_QUESTOES = 50
 
 
 # ==============================================================================
@@ -424,17 +425,30 @@ with aba_simulado:
     )
 
     with st.container(border=True):
-        c1, c2, c3 = st.columns([2, 1, 1])
+        c1, c2, c3, c4 = st.columns([2, 1, 1, 1])
         with c1:
             topico_sim = st.text_input(
                 "Matéria / Assunto do Simulado",
                 placeholder="Ex.: Direito Constitucional — Art. 5º, Crase, Direito Penal Militar...",
             )
         with c2:
-            qtd_questoes = st.slider(
-                "Quantidade de questões", min_value=3, max_value=15, value=5
+            limite_personalizado = st.number_input(
+                "Limite máx. (questões)",
+                min_value=1,
+                max_value=200,
+                value=LIMITE_MAX_QUESTOES,
+                step=5,
+                help="Define até quantas questões você pode pedir neste simulado.",
             )
         with c3:
+            qtd_questoes = st.number_input(
+                "Quantidade de questões",
+                min_value=1,
+                max_value=int(limite_personalizado),
+                value=min(5, int(limite_personalizado)),
+                step=1,
+            )
+        with c4:
             tem_pdf = bool(st.session_state["pdf_texto"])
             usar_pdf_sim = st.checkbox(
                 "Usar PDF carregado",
@@ -469,7 +483,7 @@ with aba_simulado:
 
                 assunto_alvo = topico_sim or "Conteúdo do PDF enviado"
                 prompt_sim = (
-                    f"Crie um simulado com exatamente {qtd_questoes} questões inéditas no estilo {banca_ativa}.\n"
+                    f"Crie um simulado com exatamente {int(qtd_questoes)} questões inéditas no estilo {banca_ativa}.\n"
                     f"Assunto: {assunto_alvo}.\n"
                     f"{formato_instrucao}\n"
                     f"{base_pdf}\n\n"
