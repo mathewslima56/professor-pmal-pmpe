@@ -21,6 +21,7 @@ st.set_page_config(
     page_title="Professor IA — Estudos para Concursos",
     page_icon="🎓",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 DB_PATH = "/tmp/memoria_estudos.db"
@@ -45,6 +46,15 @@ def obter_api_key() -> str:
     if env_key:
         return env_key
     return CHAVE_API_LOCAL.strip()
+
+
+def _limpar_json_texto(raw: str) -> str:
+    texto = raw.strip()
+    if texto.startswith("```"):
+        texto = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", texto)
+        texto = re.sub(r"\s*```$", "", texto)
+    match = re.search(r"\[[\s\S]*\]", texto)
+    return match.group(0) if match else texto
 
 
 def chamar_gemini(prompt: str, temperatura: float = 0.4, json_mode: bool = False) -> str:
@@ -385,10 +395,8 @@ with st.sidebar:
     )
 
     st.divider()
-    st.subheader("📄 Material de Apoio (PDF)")
-    arquivo_pdf = st.file_uploader(
-        "Enviar apostila, lei ou resumo em PDF", type=["pdf"]
-    )
+    st.subheader("📄 Apostila ou Lei em PDF")
+    arquivo_pdf = st.file_uploader("Enviar arquivo PDF", type=["pdf"])
 
     if arquivo_pdf is not None and arquivo_pdf.name != st.session_state["pdf_nome"]:
         with st.spinner("Lendo páginas do PDF..."):
@@ -397,17 +405,16 @@ with st.sidebar:
             st.session_state["pdf_texto"] = texto_extraido
 
     if st.session_state["pdf_nome"]:
-        st.success(f"PDF ativo: {st.session_state['pdf_nome']}")
-        if st.button("Remover PDF carregado", use_container_width=True):
+        st.success(f"Ativo: {st.session_state['pdf_nome']}")
+        if st.button("Remover PDF carregado", width="stretch"):
             st.session_state["pdf_nome"] = None
             st.session_state["pdf_texto"] = ""
             st.rerun()
     else:
-        st.info(
-            "Nenhum PDF carregado. Você pode estudar por tema livre ou enviar um PDF."
-        )
+        st.caption("Nenhum PDF carregado no momento.")
 
     st.divider()
+    st.subheader("🔁 Revisão Espaçada")
     pendentes_total = len(listar_revisoes_pendentes())
     st.metric("Revisões pendentes hoje", pendentes_total)
 
@@ -415,19 +422,19 @@ with st.sidebar:
 # ==============================================================================
 # 4. CABEÇALHO E ABAS PRINCIPAIS
 # ==============================================================================
-st.title("🎓 Professor IA — Preparação para Concursos")
-st.caption(f"Modo ativo: **{banca_ativa}**")
+st.title("🎓 Professor IA — Estudos para Concursos")
+st.caption(f"Foco ativo: **{banca_ativa}**")
 
 if not obter_api_key():
     st.warning(
         "⚠️ Chave de API não detectada. Para ativar a IA, configure GEMINI_API_KEY "
-        "em .streamlit/secrets.toml, nas variáveis de ambiente ou na variável CHAVE_API_LOCAL no topo do app_web.py."
+        "em .streamlit/secrets.toml, nas variáveis de ambiente ou na constante CHAVE_API_LOCAL no topo do app_web.py."
     )
 
 aba_estudos, aba_simulado, aba_revisao = st.tabs(
     [
         "🧠 IA Focada em Estudos",
-        "📝 Simulados (Sem Em Branco + Aula + PDF + Anki)",
+        "📝 Simulados + Aula + Anki",
         "🔁 Revisão Espaçada",
     ]
 )
@@ -437,266 +444,250 @@ aba_estudos, aba_simulado, aba_revisao = st.tabs(
 # ABA 1: IA FOCADA EM ESTUDOS (ESTUDO ATIVO E APROFUNDADO)
 # ==============================================================================
 with aba_estudos:
-    st.subheader("Estudo Guiado e Ativo com IA")
+    st.subheader("Estudo Ativo e Aprofundado com IA")
 
-    with st.container(border=True):
-        col1, col2 = st.columns([2, 1])
-        with col1:
-            tema_estudo = st.text_input(
-                "Qual assunto ou dúvida você quer estudar agora?",
-                placeholder="Ex.: Atos Administrativos (requisitos e atributos), Crase, Direitos Humanos...",
-            )
-        with col2:
-            modo_aula = st.selectbox(
-                "Abordagem da IA",
-                [
-                    "Aula completa + Pegadinhas de banca",
-                    "Esquema visual / Mapa mental em texto",
-                    "Destrinchar exceções e casos difíceis",
-                    "Explicar trecho do PDF carregado",
-                ],
-            )
-
-        col_btn1, col_btn2 = st.columns([1, 1])
-        gerar_aula = col_btn1.button(
-            "Estudar agora com IA", type="primary", use_container_width=True
+    col1, col2 = st.columns([2, 1])
+    with col1:
+        tema_estudo = st.text_input(
+            "Assunto ou dúvida para estudar agora",
+            placeholder="Ex.: Atos Administrativos (requisitos e atributos), Crase, Direitos Humanos...",
         )
-        limpar_aula = col_btn2.button(
-            "Nova aula / Limpar tela", use_container_width=True
+    with col2:
+        modo_aula = st.selectbox(
+            "Abordagem da aula",
+            [
+                "Aula completa + Pegadinhas de banca",
+                "Esquema visual / Mapa mental em texto",
+                "Destrinchar exceções e casos difíceis",
+                "Explicar trecho do PDF carregado",
+            ],
         )
 
-        if limpar_aula:
-            st.session_state["aula_resposta"] = ""
-            st.session_state["aula_pergunta_anterior"] = ""
-            st.session_state["retorno_aluno"] = ""
-            st.rerun()
+    col_btn1, col_btn2 = st.columns([2, 1])
+    gerar_aula = col_btn1.button(
+        "Estudar agora com IA", type="primary", width="stretch"
+    )
+    limpar_aula = col_btn2.button("Limpar tela", width="stretch")
 
-        if gerar_aula:
-            if not tema_estudo.strip() and not st.session_state["pdf_texto"]:
-                st.error("Digite um tema ou carregue um PDF na barra lateral.")
-            else:
-                contexto_pdf = ""
-                if st.session_state["pdf_texto"]:
-                    contexto_pdf = (
-                        "\n\nMATERIAL DO PDF DO ALUNO (trecho):\n"
-                        f"{st.session_state['pdf_texto'][:14000]}"
+    if limpar_aula:
+        st.session_state["aula_resposta"] = ""
+        st.session_state["aula_pergunta_anterior"] = ""
+        st.session_state["retorno_aluno"] = ""
+        st.rerun()
+
+    if gerar_aula:
+        if not tema_estudo.strip() and not st.session_state["pdf_texto"]:
+            st.error("Digite um tema ou carregue um PDF na barra lateral.")
+        else:
+            contexto_pdf = (
+                f"\n\nMATERIAL DO PDF DO ALUNO (trecho):\n{st.session_state['pdf_texto'][:14000]}"
+                if st.session_state["pdf_texto"]
+                else ""
+            )
+            prompt_aula = (
+                f"Você é um professor especialista em concursos, focado em {banca_ativa}.\n"
+                "Seu objetivo é ensinar com profundidade e clareza, evitando resumos rasos.\n\n"
+                f"Modo escolhido: {modo_aula}\n"
+                f"Tema/Pedido do aluno: {tema_estudo or 'Explicar os pontos principais do PDF enviado'}\n"
+                f"{contexto_pdf}\n\n"
+                "Estruture sua resposta em português do Brasil com:\n"
+                "1. Explicação lógica e direta (como o assunto realmente funciona).\n"
+                "2. Exemplos práticos aplicados à prova.\n"
+                f"3. Exceções e pegadinhas clássicas da banca ({banca_ativa}).\n"
+                "4. Pergunta de checagem ativa: ao final, faça 1 pergunta curta para o aluno responder com as próprias palavras e testar se entendeu."
+            )
+            with st.spinner("Preparando aula aprofundada..."):
+                try:
+                    resp = chamar_gemini(prompt_aula, temperatura=0.35)
+                    st.session_state["aula_resposta"] = resp
+                    st.session_state["aula_pergunta_anterior"] = (
+                        tema_estudo or "Estudo do PDF"
                     )
+                    st.session_state["retorno_aluno"] = ""
+                except Exception as err:
+                    st.error(str(err))
 
-                prompt_aula = (
-                    f"Você é um professor especialista em concursos policiais, focado em {banca_ativa}.\n"
-                    "Seu objetivo é ensinar com profundidade e clareza, evitando resumos rasos.\n\n"
-                    f"Modo escolhido: {modo_aula}\n"
-                    f"Tema/Pedido do aluno: {tema_estudo or 'Explicar os pontos principais do PDF enviado'}\n"
-                    f"{contexto_pdf}\n\n"
-                    "Estruture sua resposta em português do Brasil com:\n"
-                    "1. Explicação lógica e direta (como o assunto realmente funciona).\n"
-                    "2. Exemplos práticos aplicados à prova.\n"
-                    f"3. Exceções e pegadinhas clássicas da banca ({banca_ativa}).\n"
-                    "4. Pergunta de checagem ativa: ao final, faça 1 pergunta curta para o aluno responder com as próprias palavras e testar se entendeu."
+    if st.session_state["aula_resposta"]:
+        st.divider()
+        st.markdown("### 📚 Explicação do Professor IA")
+        st.markdown(st.session_state["aula_resposta"])
+        pdf_aula_bytes = gerar_pdf_aula(
+            titulo=f"Aula - {st.session_state['aula_pergunta_anterior'] or 'Estudo'}",
+            subtitulo=f"Banca: {banca_ativa}",
+            conteudo_md=st.session_state["aula_resposta"],
+        )
+        st.download_button(
+            label="📄 Baixar esta aula em PDF",
+            data=pdf_aula_bytes,
+            file_name=f"aula_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
+            mime="application/pdf",
+            width="stretch",
+            key="btn_pdf_aula_estudos",
+        )
+
+        st.divider()
+        st.markdown("### ✍️ Checagem Ativa")
+        resposta_escrita = st.text_area(
+            "Responda à pergunta de checagem ou explique o que entendeu com suas palavras:",
+            height=120,
+            key="input_estudo_ativo",
+        )
+        if st.button(
+            "Enviar minha explicação para o Professor corrigir",
+            width="stretch",
+        ):
+            if not resposta_escrita.strip():
+                st.warning("Escreva sua resposta antes de enviar.")
+            else:
+                prompt_feedback = (
+                    f"Você é um professor de concursos ({banca_ativa}).\n"
+                    f"Aula dada anteriormente:\n{st.session_state['aula_resposta']}\n\n"
+                    f'O aluno escreveu a seguinte explicação/resposta:\n"{resposta_escrita}"\n\n'
+                    "Avalie de forma objetiva e encorajadora:\n"
+                    "1. O que está correto no raciocínio do aluno.\n"
+                    "2. O que faltou ou poderia derrubá-lo numa pegadinha de prova.\n"
+                    "3. Uma frase-chave curta para memorização."
                 )
-                with st.spinner("Preparando aula aprofundada..."):
+                with st.spinner("Corrigindo sua resposta..."):
                     try:
-                        resp = chamar_gemini(prompt_aula, temperatura=0.35)
-                        st.session_state["aula_resposta"] = resp
-                        st.session_state["aula_pergunta_anterior"] = (
-                            tema_estudo or "Estudo do PDF"
-                        )
-                        st.session_state["retorno_aluno"] = ""
+                        feedback = chamar_gemini(prompt_feedback, temperatura=0.3)
+                        st.session_state["retorno_aluno"] = feedback
                     except Exception as err:
                         st.error(str(err))
 
-    if st.session_state["aula_resposta"]:
-        with st.container(border=True):
-            st.markdown("### 📚 Explicação do Professor IA")
-            st.markdown(st.session_state["aula_resposta"])
-            pdf_aula_bytes = gerar_pdf_aula(
-                titulo=f"Aula - {st.session_state['aula_pergunta_anterior'] or 'Estudo'}",
-                subtitulo=f"Banca: {banca_ativa}",
-                conteudo_md=st.session_state["aula_resposta"],
-            )
-            st.download_button(
-                label="📄 Baixar esta aula em PDF",
-                data=pdf_aula_bytes,
-                file_name=f"aula_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
-                mime="application/pdf",
-                use_container_width=True,
-                key="btn_pdf_aula_estudos",
-            )
-
-        with st.container(border=True):
-            st.markdown("### ✍️ Sua vez (Estudo Ativo)")
-            resposta_escrita = st.text_area(
-                "Responda à pergunta de checagem ou explique o que entendeu com suas palavras:",
-                height=120,
-                key="input_estudo_ativo",
-            )
-            if st.button(
-                "Enviar minha explicação para o Professor corrigir",
-                use_container_width=True,
-            ):
-                if not resposta_escrita.strip():
-                    st.warning("Escreva sua resposta antes de enviar.")
-                else:
-                    prompt_feedback = (
-                        f"Você é um professor de concursos ({banca_ativa}).\n"
-                        f"Aula dada anteriormente:\n{st.session_state['aula_resposta']}\n\n"
-                        f'O aluno escreveu a seguinte explicação/resposta:\n"{resposta_escrita}"\n\n'
-                        "Avalie de forma objetiva e encorajadora:\n"
-                        "1. O que está correto no raciocínio do aluno.\n"
-                        "2. O que faltou ou poderia derrubá-lo numa pegadinha de prova.\n"
-                        "3. Uma frase-chave curta para memorização."
-                    )
-                    with st.spinner("Corrigindo sua resposta..."):
-                        try:
-                            feedback = chamar_gemini(
-                                prompt_feedback, temperatura=0.3
-                            )
-                            st.session_state["retorno_aluno"] = feedback
-                        except Exception as err:
-                            st.error(str(err))
-
         if st.session_state["retorno_aluno"]:
-            with st.container(border=True):
-                st.markdown("### ✅ Correção e Retorno do Professor")
-                st.markdown(st.session_state["retorno_aluno"])
+            st.markdown("### ✅ Correção e Retorno do Professor")
+            st.markdown(st.session_state["retorno_aluno"])
 
 
 # ==============================================================================
 # ABA 2: SIMULADOS (SEM OPÇÃO EM BRANCO + AULA PÓS-SIMULADO + PDF + ANKI)
 # ==============================================================================
 with aba_simulado:
-    st.subheader("Simulado Direcionado (Resposta Obrigatória + Aula Pós-Prova + PDF + Anki)")
-    st.info(
-        "Neste simulado **não existe opção de deixar em branco**: todas as questões exigem marcação para treinar tomada de decisão. "
-        "As questões são elaboradas com base no **concurso informado** e no padrão das **últimas 2 provas** desse concurso."
+    st.subheader("Simulado Direcionado (Resposta Obrigatória + Aula Pós-Prova + Anki)")
+    st.caption(
+        "Sem opção em branco. Questões geradas com base no concurso informado e no padrão das últimas 2 provas desse concurso."
     )
 
-    with st.container(border=True):
-        c1, c2 = st.columns([1.2, 1.5])
-        with c1:
-            concurso_alvo = st.text_input(
-                "Concurso / Prova de Referência",
-                placeholder="Ex.: PMAL 2021, PMPE 2024...",
-                help="Informe o concurso e/ou ano de referência (ex.: PMAL 2021). O simulado usará essa referência e o padrão das últimas 2 provas do concurso.",
-            )
-        with c2:
-            topico_sim = st.text_input(
-                "Disciplina / Assunto",
-                placeholder="Ex.: Direito Constitucional, Português, Direito Administrativo...",
-            )
+    c1, c2 = st.columns([1.2, 1.5])
+    with c1:
+        concurso_alvo = st.text_input(
+            "Concurso / Prova de Referência",
+            placeholder="Ex.: PMAL 2021, PMPE 2024...",
+            help="Informe o concurso e/ou ano de referência (ex.: PMAL 2021). O simulado usará essa referência e o padrão das últimas 2 provas do concurso.",
+        )
+    with c2:
+        topico_sim = st.text_input(
+            "Disciplina / Assunto",
+            placeholder="Ex.: Direito Constitucional, Português, Direito Administrativo...",
+        )
 
-        c3, c4, c5 = st.columns([1, 1, 1])
-        with c3:
-            limite_personalizado = st.number_input(
-                "Limite máx. (questões)",
-                min_value=1,
-                max_value=200,
-                value=LIMITE_MAX_QUESTOES,
-                step=5,
-                help="Define até quantas questões você pode pedir neste simulado.",
-            )
-        with c4:
-            qtd_questoes = st.number_input(
-                "Quantidade de questões",
-                min_value=1,
-                max_value=int(limite_personalizado),
-                value=min(5, int(limite_personalizado)),
-                step=1,
-            )
-        with c5:
-            tem_pdf = bool(st.session_state["pdf_texto"])
-            usar_pdf_sim = st.checkbox(
-                "Usar PDF carregado",
-                value=tem_pdf,
-                disabled=not tem_pdf,
-            )
+    c3, c4, c5 = st.columns([1, 1, 1])
+    with c3:
+        limite_personalizado = st.number_input(
+            "Limite máx. (questões)",
+            min_value=1,
+            max_value=200,
+            value=LIMITE_MAX_QUESTOES,
+            step=5,
+            help="Define até quantas questões você pode pedir neste simulado.",
+        )
+    with c4:
+        qtd_questoes = st.number_input(
+            "Quantidade de questões",
+            min_value=1,
+            max_value=int(limite_personalizado),
+            value=min(5, int(limite_personalizado)),
+            step=1,
+        )
+    with c5:
+        tem_pdf = bool(st.session_state["pdf_texto"])
+        usar_pdf_sim = st.checkbox(
+            "Usar PDF carregado",
+            value=tem_pdf,
+            disabled=not tem_pdf,
+        )
 
-        if st.button("Gerar Novo Simulado", type="primary", use_container_width=True):
-            if (
-                not concurso_alvo.strip()
-                and not topico_sim.strip()
-                and not (usar_pdf_sim and tem_pdf)
-            ):
-                st.error(
-                    "Informe o concurso, a disciplina/assunto ou marque o uso do PDF carregado."
+    if st.button("Gerar Novo Simulado", type="primary", width="stretch"):
+        if (
+            not concurso_alvo.strip()
+            and not topico_sim.strip()
+            and not (usar_pdf_sim and tem_pdf)
+        ):
+            st.error(
+                "Informe o concurso, a disciplina/assunto ou marque o uso do PDF carregado."
+            )
+        else:
+            eh_cebraspe = "Cebraspe" in banca_ativa
+            if eh_cebraspe:
+                formato_instrucao = (
+                    'Cada questão deve ser no estilo Cebraspe (afirmação para julgar como "Certo" ou "Errado"), '
+                    'com "alternativas": ["Certo", "Errado"] e "gabarito" exatamente "Certo" ou "Errado".'
                 )
             else:
-                eh_cebraspe = "Cebraspe" in banca_ativa
-                if eh_cebraspe:
-                    formato_instrucao = (
-                        'Cada questão deve ser no estilo Cebraspe (afirmação para julgar como "Certo" ou "Errado"), '
-                        'com "alternativas": ["Certo", "Errado"] e "gabarito" exatamente "Certo" ou "Errado".'
-                    )
-                else:
-                    formato_instrucao = (
-                        'Cada questão deve ser no estilo AOCP (múltipla escolha com 5 alternativas), '
-                        'com "alternativas": ["A) ...", "B) ...", "C) ...", "D) ...", "E) ..."] e "gabarito" igual ao texto exato da alternativa correta.'
-                    )
-
-                base_pdf = ""
-                if usar_pdf_sim and tem_pdf:
-                    base_pdf = (
-                        "\nBaseie-se prioritariamente neste conteúdo do PDF:\n"
-                        f"{st.session_state['pdf_texto'][:14000]}"
-                    )
-
-                concurso_ref = concurso_alvo.strip() or banca_ativa
-                disciplina_alvo = (
-                    topico_sim.strip()
-                    or ("Conteúdo do PDF enviado" if usar_pdf_sim and tem_pdf else "Conteúdo geral do edital")
-                )
-                rotulo_topico = (
-                    f"{concurso_alvo.strip()} — {topico_sim.strip()}"
-                    if concurso_alvo.strip() and topico_sim.strip()
-                    else (concurso_alvo.strip() or disciplina_alvo)
+                formato_instrucao = (
+                    'Cada questão deve ser no estilo AOCP (múltipla escolha com 5 alternativas), '
+                    'com "alternativas": ["A) ...", "B) ...", "C) ...", "D) ...", "E) ..."] e "gabarito" igual ao texto exato da alternativa correta.'
                 )
 
-                prompt_sim = (
-                    f"Crie um simulado com exatamente {int(qtd_questoes)} questões inéditas.\n"
-                    f"Concurso/Prova de referência especificada pelo aluno: {concurso_ref}.\n"
-                    f"Banca/Formato base: {banca_ativa}.\n"
-                    f"Disciplina/Assunto: {disciplina_alvo}.\n"
-                    f"Diretriz obrigatória: baseie o estilo de cobrança, o nível de dificuldade, as pegadinhas e os temas recorrentes "
-                    f"na prova/referência indicada ({concurso_ref}) e no padrão das últimas 2 provas realizadas desse concurso, "
-                    f"sem copiar literalmente enunciados protegidos por direitos autorais; crie questões inéditas fiéis a esse padrão.\n"
-                    f"{formato_instrucao}\n"
-                    f"{base_pdf}\n\n"
-                    "Retorne APENAS um JSON válido no seguinte formato (uma lista de objetos):\n"
-                    "[\n"
-                    "  {\n"
-                    '    "numero": 1,\n'
-                    '    "enunciado": "Texto completo da questão...",\n'
-                    '    "alternativas": ["Certo", "Errado"],\n'
-                    '    "gabarito": "Errado",\n'
-                    '    "explicacao": "Fundamento legal/doutrinário curto e direto mostrando o erro ou acerto e como isso aparece nas provas do concurso."\n'
-                    "  }\n"
-                    "]"
-                )
-                with st.spinner(
-                    f"Montando questões com base em {concurso_ref} e nas últimas 2 provas..."
-                ):
-                    try:
-                        raw = chamar_gemini(
-                            prompt_sim, temperatura=0.45, json_mode=True
-                        )
-                        questoes = json.loads(raw)
-                        if not isinstance(questoes, list) or len(questoes) == 0:
-                            raise ValueError(
-                                "Formato de questões inválido retornado pela IA."
-                            )
+            base_pdf = (
+                f"\nBaseie-se prioritariamente neste conteúdo do PDF:\n{st.session_state['pdf_texto'][:14000]}"
+                if usar_pdf_sim and tem_pdf
+                else ""
+            )
+            concurso_ref = concurso_alvo.strip() or banca_ativa
+            disciplina_alvo = (
+                topico_sim.strip()
+                or ("Conteúdo do PDF enviado" if usar_pdf_sim and tem_pdf else "Conteúdo geral do edital")
+            )
+            rotulo_topico = (
+                f"{concurso_alvo.strip()} — {topico_sim.strip()}"
+                if concurso_alvo.strip() and topico_sim.strip()
+                else (concurso_alvo.strip() or disciplina_alvo)
+            )
 
-                        st.session_state["simulado_questoes"] = questoes
-                        st.session_state["simulado_corrigido"] = False
-                        st.session_state["simulado_banca"] = (
-                            f"{banca_ativa} | Ref: {concurso_ref}"
-                        )
-                        st.session_state["simulado_topico"] = rotulo_topico
-                        st.session_state["aula_pos_simulado"] = ""
-                        for idx in range(len(questoes)):
-                            st.session_state.pop(f"resp_q_{idx}", None)
-                        st.rerun()
-                    except Exception as err:
-                        st.error(f"Erro ao gerar simulado: {err}")
+            prompt_sim = (
+                f"Crie um simulado com exatamente {int(qtd_questoes)} questões inéditas.\n"
+                f"Concurso/Prova de referência especificada pelo aluno: {concurso_ref}.\n"
+                f"Banca/Formato base: {banca_ativa}.\n"
+                f"Disciplina/Assunto: {disciplina_alvo}.\n"
+                f"Diretriz obrigatória: baseie o estilo de cobrança, o nível de dificuldade, as pegadinhas e os temas recorrentes "
+                f"na prova/referência indicada ({concurso_ref}) e no padrão das últimas 2 provas realizadas desse concurso, "
+                f"sem copiar literalmente enunciados protegidos por direitos autorais; crie questões inéditas fiéis a esse padrão.\n"
+                f"{formato_instrucao}\n"
+                f"{base_pdf}\n\n"
+                "Retorne APENAS um JSON válido no seguinte formato (uma lista de objetos):\n"
+                "[\n"
+                "  {\n"
+                '    "numero": 1,\n'
+                '    "enunciado": "Texto completo da questão...",\n'
+                '    "alternativas": ["Certo", "Errado"],\n'
+                '    "gabarito": "Errado",\n'
+                '    "explicacao": "Fundamento legal/doutrinário curto e direto mostrando o erro ou acerto e como isso aparece nas provas do concurso."\n'
+                "  }\n"
+                "]"
+            )
+            with st.spinner(
+                f"Montando questões com base em {concurso_ref} e nas últimas 2 provas..."
+            ):
+                try:
+                    raw = chamar_gemini(prompt_sim, temperatura=0.45, json_mode=True)
+                    questoes = json.loads(_limpar_json_texto(raw))
+                    if not isinstance(questoes, list) or len(questoes) == 0:
+                        raise ValueError("Formato de questões inválido retornado pela IA.")
+
+                    st.session_state["simulado_questoes"] = questoes
+                    st.session_state["simulado_corrigido"] = False
+                    st.session_state["simulado_banca"] = (
+                        f"{banca_ativa} | Ref: {concurso_ref}"
+                    )
+                    st.session_state["simulado_topico"] = rotulo_topico
+                    st.session_state["aula_pos_simulado"] = ""
+                    for idx in range(len(questoes)):
+                        st.session_state.pop(f"resp_q_{idx}", None)
+                    st.rerun()
+                except Exception as err:
+                    st.error(f"Erro ao gerar simulado: {err}")
 
     questoes = st.session_state["simulado_questoes"]
     if questoes:
@@ -704,19 +695,19 @@ with aba_simulado:
         respondidas = 0
 
         for idx, q in enumerate(questoes):
-            with st.container(border=True):
-                st.markdown(f"**Questão {q.get('numero', idx + 1)}**")
-                st.write(q["enunciado"])
+            st.markdown(f"**Questão {q.get('numero', idx + 1)}**")
+            st.write(q["enunciado"])
 
-                escolha = st.radio(
-                    "Marque sua resposta (obrigatório):",
-                    options=q["alternativas"],
-                    index=None,
-                    key=f"resp_q_{idx}",
-                    disabled=st.session_state["simulado_corrigido"],
-                )
-                if escolha is not None:
-                    respondidas += 1
+            escolha = st.radio(
+                "Marque sua resposta (obrigatório):",
+                options=q["alternativas"],
+                index=None,
+                key=f"resp_q_{idx}",
+                disabled=st.session_state["simulado_corrigido"],
+            )
+            if escolha is not None:
+                respondidas += 1
+            st.markdown("---")
 
         st.caption(
             f"Progresso: **{respondidas} de {len(questoes)}** questões respondidas."
@@ -726,7 +717,7 @@ with aba_simulado:
             if st.button(
                 "Finalizar e Corrigir Simulado",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
             ):
                 if respondidas < len(questoes):
                     faltam = len(questoes) - respondidas
@@ -773,21 +764,18 @@ with aba_simulado:
                 gabarito = q["gabarito"]
                 acertou = resp_aluno == gabarito
 
-                with st.container(border=True):
-                    if acertou:
-                        st.success(
-                            f"✅ Questão {q.get('numero', idx + 1)} — Você acertou ({resp_aluno})"
-                        )
-                    else:
-                        st.error(
-                            f"❌ Questão {q.get('numero', idx + 1)} — Você marcou: **{resp_aluno}** | Gabarito: **{gabarito}**"
-                        )
-                    st.write(q["enunciado"])
-                    st.markdown(f"**Fundamento:** {q['explicacao']}")
+                if acertou:
+                    st.success(
+                        f"✅ Questão {q.get('numero', idx + 1)} — Você acertou ({resp_aluno})"
+                    )
+                else:
+                    st.error(
+                        f"❌ Questão {q.get('numero', idx + 1)} — Você marcou: **{resp_aluno}** | Gabarito: **{gabarito}**"
+                    )
+                st.write(q["enunciado"])
+                st.markdown(f"**Fundamento:** {q['explicacao']}")
+                st.markdown("---")
 
-            # ==================================================================
-            # AULA DE CORREÇÃO E APROFUNDAMENTO PÓS-SIMULADO + DOWNLOAD EM PDF
-            # ==================================================================
             st.divider()
             st.subheader("🎓 Aula do Professor: Por que você errou e como dominar")
 
@@ -800,7 +788,7 @@ with aba_simulado:
             if st.button(
                 "Gerar Aula Completa Explicando os Erros (com Rigor e Didática)",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
                 key="btn_aula_pos_simulado",
             ):
                 resumo_erros = "\n\n".join(
@@ -814,7 +802,7 @@ with aba_simulado:
                     ]
                 )
                 prompt_aula_pos = (
-                    "Você é um professor de elite para concursos policiais, reconhecido pelo rigor técnico, "
+                    "Você é um professor de elite para concursos, reconhecido pelo rigor técnico, "
                     "clareza didática e capacidade de fazer o aluno entender de verdade para nunca mais errar.\n"
                     f"Contexto do simulado: {st.session_state['simulado_banca']} | Tópico: {st.session_state['simulado_topico']} | "
                     f"Aproveitamento: {taxa:.1f}% ({acertos}/{total}).\n\n"
@@ -837,25 +825,24 @@ with aba_simulado:
                         st.error(f"Erro ao gerar aula pós-simulado: {err}")
 
             if st.session_state["aula_pos_simulado"]:
-                with st.container(border=True):
-                    st.markdown(st.session_state["aula_pos_simulado"])
-                    pdf_pos_simulado = gerar_pdf_aula(
-                        titulo="Aula Pos-Simulado - Correcao e Aprofundamento",
-                        subtitulo=(
-                            f"{st.session_state['simulado_banca']} | "
-                            f"{st.session_state['simulado_topico']} | "
-                            f"Aproveitamento: {taxa:.1f}%"
-                        ),
-                        conteudo_md=st.session_state["aula_pos_simulado"],
-                    )
-                    st.download_button(
-                        label="📄 Baixar Aula Pós-Simulado em PDF",
-                        data=pdf_pos_simulado,
-                        file_name=f"aula_pos_simulado_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
-                        mime="application/pdf",
-                        use_container_width=True,
-                        key="btn_pdf_pos_simulado",
-                    )
+                st.markdown(st.session_state["aula_pos_simulado"])
+                pdf_pos_simulado = gerar_pdf_aula(
+                    titulo="Aula Pos-Simulado - Correcao e Aprofundamento",
+                    subtitulo=(
+                        f"{st.session_state['simulado_banca']} | "
+                        f"{st.session_state['simulado_topico']} | "
+                        f"Aproveitamento: {taxa:.1f}%"
+                    ),
+                    conteudo_md=st.session_state["aula_pos_simulado"],
+                )
+                st.download_button(
+                    label="📄 Baixar Aula Pós-Simulado em PDF",
+                    data=pdf_pos_simulado,
+                    file_name=f"aula_pos_simulado_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
+                    mime="application/pdf",
+                    width="stretch",
+                    key="btn_pdf_pos_simulado",
+                )
 
             st.divider()
             st.subheader(
@@ -869,7 +856,7 @@ with aba_simulado:
             else:
                 if st.button(
                     "Salvar todos os erros na Revisão Espaçada do App",
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     for err in erros:
                         salvar_revisao(
@@ -908,7 +895,7 @@ with aba_simulado:
                 nome_arq_anki = f"anki_erros_{datetime.now().strftime('%Y%m%d_%H%M')}.txt"
 
                 st.markdown(
-                    "**1. Código pronto para importar no Anki (`Frente;Verso` — separador ponto e vírgula `;`):**"
+                    "**Código pronto para importar no Anki (`Frente;Verso` — separador ponto e vírgula `;`):**"
                 )
                 st.code(conteudo_csv_anki, language="text")
 
@@ -917,7 +904,7 @@ with aba_simulado:
                     data=conteudo_csv_anki.encode("utf-8"),
                     file_name=nome_arq_anki,
                     mime="text/plain",
-                    use_container_width=True,
+                    width="stretch",
                 )
 
                 with st.expander("Visualizar cards em formato Frente / Verso legível"):
@@ -950,27 +937,22 @@ with aba_revisao:
             f"Fila de hoje: **{len(pendentes)} card(s) pendente(s)** | Intervalo atual: {intervalo_r} dia(s)"
         )
 
-        with st.container(border=True):
-            st.markdown(f"**Banca:** {banca_r} | **Tópico:** {topico_r}")
-            st.markdown("### Pergunta / Afirmação")
-            st.write(pergunta_r)
+        st.markdown(f"**Banca:** {banca_r} | **Tópico:** {topico_r}")
+        st.markdown("### Pergunta / Afirmação")
+        st.write(pergunta_r)
 
-            if st.checkbox("Mostrar gabarito e explicação", key=f"ver_rev_{rev_id}"):
-                st.success(f"**Gabarito:** {gabarito_r}")
-                st.info(f"**Explicação:** {explicacao_r}")
+        if st.checkbox("Mostrar gabarito e explicação", key=f"ver_rev_{rev_id}"):
+            st.success(f"**Gabarito:** {gabarito_r}")
+            st.info(f"**Explicação:** {explicacao_r}")
 
-                st.markdown("**Como foi sua lembrança?**")
-                b1, b2, b3 = st.columns(3)
-                if b1.button("Errei / Difícil (1 dia)", use_container_width=True):
-                    atualizar_revisao(rev_id, 1)
-                    st.rerun()
-                if b2.button(
-                    "Acertei com esforço (+3 dias)", use_container_width=True
-                ):
-                    atualizar_revisao(rev_id, max(3, intervalo_r + 2))
-                    st.rerun()
-                if b3.button(
-                    "Fácil (Dobrar intervalo)", use_container_width=True
-                ):
-                    atualizar_revisao(rev_id, max(4, intervalo_r * 2))
-                    st.rerun()
+            st.markdown("**Como foi sua lembrança?**")
+            b1, b2, b3 = st.columns(3)
+            if b1.button("Errei / Difícil (1 dia)", width="stretch"):
+                atualizar_revisao(rev_id, 1)
+                st.rerun()
+            if b2.button("Acertei com esforço (+3 dias)", width="stretch"):
+                atualizar_revisao(rev_id, max(3, intervalo_r + 2))
+                st.rerun()
+            if b3.button("Fácil (Dobrar intervalo)", width="stretch"):
+                atualizar_revisao(rev_id, max(4, intervalo_r * 2))
+                st.rerun()
