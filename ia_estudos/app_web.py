@@ -28,7 +28,6 @@ DB_PATH = (
 MODELOS_FALLBACK = [
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
 ]
 LIMITE_MAX_QUESTOES = 50
 
@@ -235,6 +234,7 @@ defaults = {
     "simulado_corrigido": False,
     "simulado_banca": "PMAL (Cebraspe — Certo/Errado)",
     "simulado_topico": "",
+    "aula_pos_simulado": "",
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -420,10 +420,10 @@ with aba_estudos:
 
 
 # ==============================================================================
-# ABA 2: SIMULADOS (SEM OPÇÃO EM BRANCO + GERADOR DE CARDS ANKI NO FINAL)
+# ABA 2: SIMULADOS (SEM OPÇÃO EM BRANCO + AULA PÓS-SIMULADO + ANKI)
 # ==============================================================================
 with aba_simulado:
-    st.subheader("Simulado Direcionado (Resposta Obrigatória + Exportação Anki)")
+    st.subheader("Simulado Direcionado (Resposta Obrigatória + Aula Pós-Prova + Anki)")
     st.info(
         "Neste simulado **não existe opção de deixar em branco**: todas as questões exigem marcação para treinar tomada de decisão. "
         "As questões são elaboradas com base no **concurso informado** e no padrão das **últimas 2 provas** desse concurso."
@@ -549,6 +549,7 @@ with aba_simulado:
                             f"{banca_ativa} | Ref: {concurso_ref}"
                         )
                         st.session_state["simulado_topico"] = rotulo_topico
+                        st.session_state["aula_pos_simulado"] = ""
                         for idx in range(len(questoes)):
                             st.session_state.pop(f"resp_q_{idx}", None)
                         st.rerun()
@@ -593,6 +594,7 @@ with aba_simulado:
                     )
                 else:
                     st.session_state["simulado_corrigido"] = True
+                    st.session_state["aula_pos_simulado"] = ""
                     st.rerun()
 
         if st.session_state["simulado_corrigido"]:
@@ -640,6 +642,61 @@ with aba_simulado:
                         )
                     st.write(q["enunciado"])
                     st.markdown(f"**Fundamento:** {q['explicacao']}")
+
+            # ==================================================================
+            # AULA DE CORREÇÃO E APROFUNDAMENTO PÓS-SIMULADO
+            # ==================================================================
+            st.divider()
+            st.subheader("🎓 Aula do Professor: Por que você errou e como dominar")
+
+            if not erros:
+                st.success(
+                    "Excelente desempenho: você não cometeu erros neste simulado! "
+                    "Mesmo assim, pode pedir uma aula de consolidação de alto nível se quiser."
+                )
+
+            if st.button(
+                "Gerar Aula Completa Explicando os Erros (com Rigor e Didática)",
+                type="primary",
+                use_container_width=True,
+                key="btn_aula_pos_simulado",
+            ):
+                resumo_erros = "\n\n".join(
+                    [
+                        f"Questão {e['numero']}:\n"
+                        f"Enunciado: {e['enunciado']}\n"
+                        f"Marcação do aluno: {e['sua_resposta']}\n"
+                        f"Gabarito oficial: {e['gabarito']}\n"
+                        f"Fundamento base: {e['explicacao']}"
+                        for e in erros
+                    ]
+                )
+                prompt_aula_pos = (
+                    "Você é um professor de elite para concursos policiais, reconhecido pelo rigor técnico, "
+                    "clareza didática e capacidade de fazer o aluno entender de verdade para nunca mais errar.\n"
+                    f"Contexto do simulado: {st.session_state['simulado_banca']} | Tópico: {st.session_state['simulado_topico']} | "
+                    f"Aproveitamento: {taxa:.1f}% ({acertos}/{total}).\n\n"
+                    f"Questões erradas pelo aluno:\n{resumo_erros if erros else 'Nenhuma questão errada; faça uma aula avançada de consolidação e pegadinhas recorrentes.'}\n\n"
+                    "Ministre uma AULA COMPLETA, RIGOROSA E DIDÁTICA em português do Brasil estruturada exatamente assim:\n"
+                    "1. **Diagnóstico Geral do Desempenho**: avalie com franqueza e rigor o que o resultado mostra sobre o domínio do assunto e o nível de atenção à prova.\n"
+                    "2. **Anatomia de Cada Erro (Por que errou e qual foi a armadilha)**: para cada questão errada, explique:\n"
+                    "   - Onde o raciocínio tropeçou ou qual palavra/conceito induziu ao erro;\n"
+                    "   - A regra completa e rigorosa (lei, instituto, norma ou princípio aplicável, incluindo exceções);\n"
+                    "   - Como a banca costuma cobrar isso nas provas de referência para derrubar candidatos.\n"
+                    "3. **Aula Magistral de Consolidação**: conecte os pontos críticos em uma explicação coesa e profunda para o aluno realmente aprender a lógica por trás do tema.\n"
+                    "4. **Regra de Ouro / Checklist Anti-Erro**: pontos curtos e objetivos para levar para a hora da prova."
+                )
+                with st.spinner("Preparando aula rigorosa sobre seus erros..."):
+                    try:
+                        aula_texto = chamar_gemini(prompt_aula_pos, temperatura=0.35)
+                        st.session_state["aula_pos_simulado"] = aula_texto
+                        st.rerun()
+                    except Exception as err:
+                        st.error(f"Erro ao gerar aula pós-simulado: {err}")
+
+            if st.session_state["aula_pos_simulado"]:
+                with st.container(border=True):
+                    st.markdown(st.session_state["aula_pos_simulado"])
 
             st.divider()
             st.subheader(
