@@ -21,6 +21,7 @@ st.set_page_config(
     page_title="Professor IA — Estudos para Concursos",
     page_icon="🎓",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 DB_PATH = "/tmp/memoria_estudos.db"
@@ -30,6 +31,132 @@ MODELOS_FALLBACK = [
     "gemini-2.5-flash",
 ]
 LIMITE_MAX_QUESTOES = 50
+
+
+# ==============================================================================
+# ESTILO VISUAL
+# ==============================================================================
+def aplicar_estilo():
+    st.markdown(
+        """
+        <style>
+            @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+            html, body, [class*="css"] {
+                font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+            }
+
+            .stApp {
+                background:
+                    radial-gradient(circle at 10% 8%, rgba(59, 130, 246, 0.14), transparent 38%),
+                    radial-gradient(circle at 90% 10%, rgba(16, 185, 129, 0.08), transparent 35%),
+                    #0B1120;
+            }
+
+            .block-container {
+                padding-top: 1.5rem;
+                padding-bottom: 3rem;
+                max-width: 1240px;
+            }
+
+            .prof-hero {
+                background: linear-gradient(135deg, rgba(30, 41, 59, 0.94) 0%, rgba(15, 23, 42, 0.97) 65%, rgba(23, 37, 84, 0.80) 100%);
+                border: 1px solid rgba(148, 163, 184, 0.22);
+                border-radius: 18px;
+                padding: 1.4rem 1.6rem;
+                margin-bottom: 1.2rem;
+                box-shadow: 0 14px 34px -12px rgba(2, 6, 23, 0.75);
+            }
+
+            .prof-hero-titulo {
+                font-size: 1.6rem;
+                font-weight: 800;
+                letter-spacing: -0.02em;
+                color: #F8FAFC;
+                margin: 0;
+            }
+
+            .prof-hero-sub {
+                font-size: 0.94rem;
+                color: #CBD5E1;
+                margin: 0.35rem 0 0 0;
+                line-height: 1.5;
+            }
+
+            .prof-pill {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.4rem;
+                background: rgba(59, 130, 246, 0.20);
+                border: 1px solid rgba(96, 165, 250, 0.42);
+                color: #E0F2FE;
+                font-size: 0.8rem;
+                font-weight: 700;
+                padding: 0.3rem 0.75rem;
+                border-radius: 999px;
+                margin-top: 0.75rem;
+            }
+
+            .secao-rotulo {
+                font-size: 0.74rem;
+                font-weight: 800;
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: #60A5FA;
+                margin-bottom: 0.2rem;
+            }
+
+            div[data-testid="stVerticalBlockBorderWrapper"] {
+                background: rgba(15, 23, 42, 0.74);
+                border: 1px solid rgba(148, 163, 184, 0.16);
+                border-radius: 16px;
+                padding: 0.35rem 0.55rem;
+                box-shadow: 0 8px 24px -12px rgba(2, 6, 23, 0.65);
+            }
+
+            div[data-testid="stMetric"] {
+                background: linear-gradient(145deg, rgba(30, 41, 59, 0.75), rgba(15, 23, 42, 0.88));
+                border: 1px solid rgba(148, 163, 184, 0.2);
+                border-radius: 14px;
+                padding: 0.85rem 1rem;
+            }
+
+            .stTabs [data-baseweb="tab-list"] {
+                gap: 0.45rem;
+                background: rgba(15, 23, 42, 0.65);
+                padding: 0.35rem;
+                border-radius: 14px;
+                border: 1px solid rgba(148, 163, 184, 0.14);
+                margin-bottom: 0.85rem;
+            }
+
+            .stTabs [data-baseweb="tab"] {
+                border-radius: 10px;
+                padding: 0.55rem 0.95rem;
+                font-weight: 700;
+                color: #94A3B8;
+            }
+
+            .stTabs [aria-selected="true"] {
+                background: rgba(59, 130, 246, 0.22) !important;
+                color: #F8FAFC !important;
+                border: 1px solid rgba(96, 165, 250, 0.45) !important;
+            }
+
+            .stButton > button, .stDownloadButton > button {
+                border-radius: 11px;
+                font-weight: 700;
+                padding: 0.55rem 1rem;
+            }
+
+            section[data-testid="stSidebar"] {
+                background: linear-gradient(180deg, #0F172A 0%, #090E1A 100%);
+                border-right: 1px solid rgba(148, 163, 184, 0.14);
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # ==============================================================================
@@ -47,7 +174,12 @@ def obter_api_key() -> str:
     return CHAVE_API_LOCAL.strip()
 
 
-def chamar_gemini(prompt: str, temperatura: float = 0.4, json_mode: bool = False) -> str:
+def chamar_gemini(
+    prompt: str,
+    temperatura: float = 0.4,
+    json_mode: bool = False,
+    max_tokens: int = 8192,
+) -> str:
     api_key = obter_api_key()
     if not api_key:
         raise RuntimeError(
@@ -60,6 +192,7 @@ def chamar_gemini(prompt: str, temperatura: float = 0.4, json_mode: bool = False
 
     config = types.GenerateContentConfig(
         temperature=temperatura,
+        max_output_tokens=max_tokens,
         response_mime_type="application/json" if json_mode else "text/plain",
     )
 
@@ -102,6 +235,7 @@ def _texto_latin1_seguro(texto: str) -> str:
         "🔁": "",
         "🧠": "",
         "🃏": "",
+        "📖": "",
     }
     for k, v in substituicoes.items():
         texto = texto.replace(k, v)
@@ -125,7 +259,16 @@ def gerar_pdf_aula(titulo: str, subtitulo: str, conteudo_md: str) -> bytes:
     ]
     linhas_pdf.extend(cabecalho)
 
+    linhas_por_pagina = 46
+
     for paragrafo in conteudo_md.splitlines():
+        raw_p = paragrafo.strip()
+        if raw_p == "---NOVA_PAGINA---":
+            faltam = linhas_por_pagina - (len(linhas_pdf) % linhas_por_pagina)
+            if faltam < linhas_por_pagina:
+                linhas_pdf.extend([""] * faltam)
+            continue
+
         limpo = _texto_latin1_seguro(paragrafo).strip()
         if not limpo:
             linhas_pdf.append("")
@@ -142,7 +285,6 @@ def gerar_pdf_aula(titulo: str, subtitulo: str, conteudo_md: str) -> bytes:
         if atual:
             linhas_pdf.append(atual)
 
-    linhas_por_pagina = 46
     paginas_linhas = [
         linhas_pdf[i : i + linhas_por_pagina]
         for i in range(0, max(1, len(linhas_pdf)), linhas_por_pagina)
@@ -348,9 +490,25 @@ def extrair_texto_pdf(uploaded_file) -> str:
     return "\n\n".join(paginas)
 
 
+def dividir_topicos_edital(texto_edital: str, itens_por_bloco: int = 2) -> list[str]:
+    linhas = [
+        re.sub(r"^[\-\*\d\.\)\s]+", "", ln).strip()
+        for ln in texto_edital.splitlines()
+        if ln.strip()
+    ]
+    linhas = [ln for ln in linhas if len(ln) > 2]
+    if not linhas:
+        return [texto_edital.strip()]
+    blocos = []
+    for i in range(0, len(linhas), itens_por_bloco):
+        blocos.append("\n".join(f"- {item}" for item in linhas[i : i + itens_por_bloco]))
+    return blocos
+
+
 # ==============================================================================
 # 2. ESTADO INICIAL DA SESSÃO
 # ==============================================================================
+aplicar_estilo()
 init_db()
 
 defaults = {
@@ -364,6 +522,8 @@ defaults = {
     "simulado_banca": "PMAL (Cebraspe — Certo/Errado)",
     "simulado_topico": "",
     "aula_pos_simulado": "",
+    "ebook_conteudo": "",
+    "ebook_titulo": "",
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -371,9 +531,10 @@ for k, v in defaults.items():
 
 
 # ==============================================================================
-# 3. BARRA LATERAL (CONFIGURAÇÃO DE ESTUDO E MATERIAL PDF)
+# 3. BARRA LATERAL
 # ==============================================================================
 with st.sidebar:
+    st.markdown('<div class="secao-rotulo">Configuração</div>', unsafe_allow_html=True)
     st.title("🎓 Painel de Estudos")
 
     banca_ativa = st.selectbox(
@@ -385,10 +546,9 @@ with st.sidebar:
     )
 
     st.divider()
-    st.subheader("📄 Material de Apoio (PDF)")
-    arquivo_pdf = st.file_uploader(
-        "Enviar apostila, lei ou resumo em PDF", type=["pdf"]
-    )
+    st.markdown('<div class="secao-rotulo">Material de Apoio</div>', unsafe_allow_html=True)
+    st.subheader("📄 Apostila ou Lei em PDF")
+    arquivo_pdf = st.file_uploader("Enviar arquivo PDF", type=["pdf"])
 
     if arquivo_pdf is not None and arquivo_pdf.name != st.session_state["pdf_nome"]:
         with st.spinner("Lendo páginas do PDF..."):
@@ -397,17 +557,16 @@ with st.sidebar:
             st.session_state["pdf_texto"] = texto_extraido
 
     if st.session_state["pdf_nome"]:
-        st.success(f"PDF ativo: {st.session_state['pdf_nome']}")
+        st.success(f"Ativo: {st.session_state['pdf_nome']}")
         if st.button("Remover PDF carregado", use_container_width=True):
             st.session_state["pdf_nome"] = None
             st.session_state["pdf_texto"] = ""
             st.rerun()
     else:
-        st.info(
-            "Nenhum PDF carregado. Você pode estudar por tema livre ou enviar um PDF."
-        )
+        st.caption("Nenhum PDF carregado no momento.")
 
     st.divider()
+    st.markdown('<div class="secao-rotulo">Memória e Revisão</div>', unsafe_allow_html=True)
     pendentes_total = len(listar_revisoes_pendentes())
     st.metric("Revisões pendentes hoje", pendentes_total)
 
@@ -415,40 +574,50 @@ with st.sidebar:
 # ==============================================================================
 # 4. CABEÇALHO E ABAS PRINCIPAIS
 # ==============================================================================
-st.title("🎓 Professor IA — Preparação para Concursos")
-st.caption(f"Modo ativo: **{banca_ativa}**")
+st.markdown(
+    f"""
+    <div class="prof-hero">
+        <h1 class="prof-hero-titulo">Professor IA — Estudos para Concursos</h1>
+        <p class="prof-hero-sub">Estudo ativo, simulados direcionados, aula pós-prova, e-book completo do edital verticalizado e revisão espaçada.</p>
+        <div class="prof-pill">🎯 Foco ativo: {banca_ativa}</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 if not obter_api_key():
     st.warning(
         "⚠️ Chave de API não detectada. Para ativar a IA, configure GEMINI_API_KEY "
-        "em .streamlit/secrets.toml, nas variáveis de ambiente ou na variável CHAVE_API_LOCAL no topo do app_web.py."
+        "em .streamlit/secrets.toml, nas variáveis de ambiente ou na constante CHAVE_API_LOCAL no topo do app_web.py."
     )
 
-aba_estudos, aba_simulado, aba_revisao = st.tabs(
+aba_estudos, aba_simulado, aba_ebook, aba_revisao = st.tabs(
     [
         "🧠 IA Focada em Estudos",
-        "📝 Simulados (Sem Em Branco + Aula + PDF + Anki)",
+        "📝 Simulados + Aula + Anki",
+        "📖 E-book do Edital",
         "🔁 Revisão Espaçada",
     ]
 )
 
 
 # ==============================================================================
-# ABA 1: IA FOCADA EM ESTUDOS (ESTUDO ATIVO E APROFUNDADO)
+# ABA 1: IA FOCADA EM ESTUDOS
 # ==============================================================================
 with aba_estudos:
-    st.subheader("Estudo Guiado e Ativo com IA")
+    st.markdown('<div class="secao-rotulo">Estudo Guiado</div>', unsafe_allow_html=True)
+    st.subheader("Estudo Ativo e Aprofundado com IA")
 
     with st.container(border=True):
         col1, col2 = st.columns([2, 1])
         with col1:
             tema_estudo = st.text_input(
-                "Qual assunto ou dúvida você quer estudar agora?",
+                "Assunto ou dúvida para estudar agora",
                 placeholder="Ex.: Atos Administrativos (requisitos e atributos), Crase, Direitos Humanos...",
             )
         with col2:
             modo_aula = st.selectbox(
-                "Abordagem da IA",
+                "Abordagem da aula",
                 [
                     "Aula completa + Pegadinhas de banca",
                     "Esquema visual / Mapa mental em texto",
@@ -457,13 +626,11 @@ with aba_estudos:
                 ],
             )
 
-        col_btn1, col_btn2 = st.columns([1, 1])
+        col_btn1, col_btn2 = st.columns([2, 1])
         gerar_aula = col_btn1.button(
             "Estudar agora com IA", type="primary", use_container_width=True
         )
-        limpar_aula = col_btn2.button(
-            "Nova aula / Limpar tela", use_container_width=True
-        )
+        limpar_aula = col_btn2.button("Limpar tela", use_container_width=True)
 
         if limpar_aula:
             st.session_state["aula_resposta"] = ""
@@ -475,15 +642,13 @@ with aba_estudos:
             if not tema_estudo.strip() and not st.session_state["pdf_texto"]:
                 st.error("Digite um tema ou carregue um PDF na barra lateral.")
             else:
-                contexto_pdf = ""
-                if st.session_state["pdf_texto"]:
-                    contexto_pdf = (
-                        "\n\nMATERIAL DO PDF DO ALUNO (trecho):\n"
-                        f"{st.session_state['pdf_texto'][:14000]}"
-                    )
-
+                contexto_pdf = (
+                    f"\n\nMATERIAL DO PDF DO ALUNO (trecho):\n{st.session_state['pdf_texto'][:14000]}"
+                    if st.session_state["pdf_texto"]
+                    else ""
+                )
                 prompt_aula = (
-                    f"Você é um professor especialista em concursos policiais, focado em {banca_ativa}.\n"
+                    f"Você é um professor especialista em concursos, focado em {banca_ativa}.\n"
                     "Seu objetivo é ensinar com profundidade e clareza, evitando resumos rasos.\n\n"
                     f"Modo escolhido: {modo_aula}\n"
                     f"Tema/Pedido do aluno: {tema_estudo or 'Explicar os pontos principais do PDF enviado'}\n"
@@ -524,7 +689,7 @@ with aba_estudos:
             )
 
         with st.container(border=True):
-            st.markdown("### ✍️ Sua vez (Estudo Ativo)")
+            st.markdown("### ✍️ Checagem Ativa")
             resposta_escrita = st.text_area(
                 "Responda à pergunta de checagem ou explique o que entendeu com suas palavras:",
                 height=120,
@@ -548,9 +713,7 @@ with aba_estudos:
                     )
                     with st.spinner("Corrigindo sua resposta..."):
                         try:
-                            feedback = chamar_gemini(
-                                prompt_feedback, temperatura=0.3
-                            )
+                            feedback = chamar_gemini(prompt_feedback, temperatura=0.3)
                             st.session_state["retorno_aluno"] = feedback
                         except Exception as err:
                             st.error(str(err))
@@ -562,13 +725,13 @@ with aba_estudos:
 
 
 # ==============================================================================
-# ABA 2: SIMULADOS (SEM OPÇÃO EM BRANCO + AULA PÓS-SIMULADO + PDF + ANKI)
+# ABA 2: SIMULADOS
 # ==============================================================================
 with aba_simulado:
-    st.subheader("Simulado Direcionado (Resposta Obrigatória + Aula Pós-Prova + PDF + Anki)")
-    st.info(
-        "Neste simulado **não existe opção de deixar em branco**: todas as questões exigem marcação para treinar tomada de decisão. "
-        "As questões são elaboradas com base no **concurso informado** e no padrão das **últimas 2 provas** desse concurso."
+    st.markdown('<div class="secao-rotulo">Treino de Prova</div>', unsafe_allow_html=True)
+    st.subheader("Simulado Direcionado (Resposta Obrigatória + Aula Pós-Prova + Anki)")
+    st.caption(
+        "Sem opção em branco. Questões geradas com base no concurso informado e no padrão das últimas 2 provas desse concurso."
     )
 
     with st.container(border=True):
@@ -577,7 +740,6 @@ with aba_simulado:
             concurso_alvo = st.text_input(
                 "Concurso / Prova de Referência",
                 placeholder="Ex.: PMAL 2021, PMPE 2024...",
-                help="Informe o concurso e/ou ano de referência (ex.: PMAL 2021). O simulado usará essa referência e o padrão das últimas 2 provas do concurso.",
             )
         with c2:
             topico_sim = st.text_input(
@@ -593,7 +755,6 @@ with aba_simulado:
                 max_value=200,
                 value=LIMITE_MAX_QUESTOES,
                 step=5,
-                help="Define até quantas questões você pode pedir neste simulado.",
             )
         with c4:
             qtd_questoes = st.number_input(
@@ -633,13 +794,11 @@ with aba_simulado:
                         'com "alternativas": ["A) ...", "B) ...", "C) ...", "D) ...", "E) ..."] e "gabarito" igual ao texto exato da alternativa correta.'
                     )
 
-                base_pdf = ""
-                if usar_pdf_sim and tem_pdf:
-                    base_pdf = (
-                        "\nBaseie-se prioritariamente neste conteúdo do PDF:\n"
-                        f"{st.session_state['pdf_texto'][:14000]}"
-                    )
-
+                base_pdf = (
+                    f"\nBaseie-se prioritariamente neste conteúdo do PDF:\n{st.session_state['pdf_texto'][:14000]}"
+                    if usar_pdf_sim and tem_pdf
+                    else ""
+                )
                 concurso_ref = concurso_alvo.strip() or banca_ativa
                 disciplina_alvo = (
                     topico_sim.strip()
@@ -677,13 +836,11 @@ with aba_simulado:
                 ):
                     try:
                         raw = chamar_gemini(
-                            prompt_sim, temperatura=0.45, json_mode=True
+                            prompt_sim, temperatura=0.45, json_mode=True, max_tokens=8192
                         )
                         questoes = json.loads(raw)
                         if not isinstance(questoes, list) or len(questoes) == 0:
-                            raise ValueError(
-                                "Formato de questões inválido retornado pela IA."
-                            )
+                            raise ValueError("Formato de questões inválido retornado pela IA.")
 
                         st.session_state["simulado_questoes"] = questoes
                         st.session_state["simulado_corrigido"] = False
@@ -785,9 +942,6 @@ with aba_simulado:
                     st.write(q["enunciado"])
                     st.markdown(f"**Fundamento:** {q['explicacao']}")
 
-            # ==================================================================
-            # AULA DE CORREÇÃO E APROFUNDAMENTO PÓS-SIMULADO + DOWNLOAD EM PDF
-            # ==================================================================
             st.divider()
             st.subheader("🎓 Aula do Professor: Por que você errou e como dominar")
 
@@ -814,7 +968,7 @@ with aba_simulado:
                     ]
                 )
                 prompt_aula_pos = (
-                    "Você é um professor de elite para concursos policiais, reconhecido pelo rigor técnico, "
+                    "Você é um professor de elite para concursos, reconhecido pelo rigor técnico, "
                     "clareza didática e capacidade de fazer o aluno entender de verdade para nunca mais errar.\n"
                     f"Contexto do simulado: {st.session_state['simulado_banca']} | Tópico: {st.session_state['simulado_topico']} | "
                     f"Aproveitamento: {taxa:.1f}% ({acertos}/{total}).\n\n"
@@ -830,7 +984,9 @@ with aba_simulado:
                 )
                 with st.spinner("Preparando aula rigorosa sobre seus erros..."):
                     try:
-                        aula_texto = chamar_gemini(prompt_aula_pos, temperatura=0.35)
+                        aula_texto = chamar_gemini(
+                            prompt_aula_pos, temperatura=0.35, max_tokens=8192
+                        )
                         st.session_state["aula_pos_simulado"] = aula_texto
                         st.rerun()
                     except Exception as err:
@@ -908,7 +1064,7 @@ with aba_simulado:
                 nome_arq_anki = f"anki_erros_{datetime.now().strftime('%Y%m%d_%H%M')}.txt"
 
                 st.markdown(
-                    "**1. Código pronto para importar no Anki (`Frente;Verso` — separador ponto e vírgula `;`):**"
+                    "**Código pronto para importar no Anki (`Frente;Verso` — separador ponto e vírgula `;`):**"
                 )
                 st.code(conteudo_csv_anki, language="text")
 
@@ -925,9 +1081,191 @@ with aba_simulado:
 
 
 # ==============================================================================
-# ABA 3: REVISÃO ESPAÇADA (SRS)
+# ABA 3: E-BOOK DE RESUMÃO COMPLETO (GERAÇÃO POR CAPÍTULOS SEM RESUMIR)
+# ==============================================================================
+with aba_ebook:
+    st.markdown('<div class="secao-rotulo">Material de Estudo Completo</div>', unsafe_allow_html=True)
+    st.subheader("📖 E-book de Resumão para Estudos (Edital Verticalizado)")
+    st.caption(
+        "Gera um e-book extenso e didático, capítulo por capítulo, sem resumir por cima — ideal para estudar de verdade e baixar em PDF com várias páginas."
+    )
+
+    with st.container(border=True):
+        eb1, eb2, eb3 = st.columns([1.4, 1, 0.9])
+        with eb1:
+            titulo_ebook = st.text_input(
+                "Título do E-book / Disciplina",
+                placeholder="Ex.: Direito Administrativo — Resumão Completo PMAL",
+            )
+        with eb2:
+            nivel_detalhe = st.selectbox(
+                "Profundidade das aulas",
+                [
+                    "Aula completa e didática (do zero à prova)",
+                    "Resumão denso com lei seca, exceções e pegadinhas",
+                    "Aprofundado com exemplos práticos e casos de prova",
+                ],
+            )
+        with eb3:
+            itens_por_capitulo = st.number_input(
+                "Tópicos por bloco",
+                min_value=1,
+                max_value=5,
+                value=2,
+                step=1,
+                help="Menor número = capítulos mais longos e detalhados, com mais páginas no PDF.",
+            )
+
+        edital_verticalizado_txt = st.text_area(
+            "Cole os tópicos do edital verticalizado (um por linha ou bloco)",
+            height=220,
+            placeholder=(
+                "Cole aqui os tópicos do edital verticalizado...\n"
+                "Ex.:\n"
+                "1. Administração Pública: conceitos, princípios expressos e implícitos\n"
+                "2. Poderes administrativos: vinculado, discricionário, hierárquico, disciplinar, regulamentar e de polícia\n"
+                "3. Atos administrativos: requisitos, atributos, extinção e convalidação\n"
+                "4. Responsabilidade civil do Estado: teoria objetiva, excludentes e ação regressiva"
+            ),
+        )
+
+        usar_pdf_ebook = st.checkbox(
+            "Incluir também o texto do PDF carregado na barra lateral como apoio",
+            value=bool(st.session_state["pdf_texto"]),
+            disabled=not bool(st.session_state["pdf_texto"]),
+        )
+
+        b_eb1, b_eb2 = st.columns([2, 1])
+        gerar_ebook = b_eb1.button(
+            "Gerar E-book Completo em Aulas",
+            type="primary",
+            use_container_width=True,
+        )
+        limpar_ebook = b_eb2.button("Limpar E-book", use_container_width=True)
+
+        if limpar_ebook:
+            st.session_state["ebook_conteudo"] = ""
+            st.session_state["ebook_titulo"] = ""
+            st.rerun()
+
+        if gerar_ebook:
+            texto_pdf_apoio = (
+                f"\n\nMATERIAL COMPLEMENTAR DO PDF:\n{st.session_state['pdf_texto'][:12000]}"
+                if usar_pdf_ebook and st.session_state["pdf_texto"]
+                else ""
+            )
+            conteudo_base = edital_verticalizado_txt.strip()
+            if not conteudo_base and not texto_pdf_apoio:
+                st.error(
+                    "Cole os tópicos do edital verticalizado ou marque o uso de um PDF carregado."
+                )
+            else:
+                titulo_final = (
+                    titulo_ebook.strip()
+                    or "E-book de Resumão — Edital Verticalizado"
+                )
+                if conteudo_base:
+                    blocos_topicos = dividir_topicos_edital(
+                        conteudo_base, itens_por_bloco=int(itens_por_capitulo)
+                    )
+                else:
+                    blocos_topicos = ["Extrair e desenvolver os tópicos centrais do PDF de apoio."]
+
+                partes_ebook = [
+                    f"# {titulo_final}\n"
+                    f"**Banca / Foco:** {banca_ativa}  \n"
+                    f"**Estilo:** {nivel_detalhe}  \n"
+                    f"**Total de capítulos:** {len(blocos_topicos)}\n\n"
+                    "## Sumário dos Capítulos\n"
+                    + "\n".join(
+                        f"- **Capítulo {idx}:** {bloco.splitlines()[0].lstrip('- ').strip()}"
+                        for idx, bloco in enumerate(blocos_topicos, start=1)
+                    )
+                ]
+
+                barra_progresso = st.progress(0)
+                status_txt = st.empty()
+
+                try:
+                    for idx, bloco in enumerate(blocos_topicos, start=1):
+                        status_txt.info(
+                            f"Escrevendo Capítulo {idx} de {len(blocos_topicos)} com aula aprofundada..."
+                        )
+                        prompt_cap = (
+                            "Você é um professor excelente, didático e rigoroso de concursos. "
+                            "Escreva um capítulo longo, claro e bem estruturado de um E-BOOK DE RESUMÃO PARA ESTUDOS. "
+                            "NÃO resuma por cima e NÃO faça tópicos vagos: ensine de verdade para o aluno entender tudo.\n\n"
+                            f"Título geral do e-book: {titulo_final}\n"
+                            f"Banca/Foco: {banca_ativa}\n"
+                            f"Estilo: {nivel_detalhe}\n"
+                            f"Capítulo atual: Capítulo {idx} de {len(blocos_topicos)}\n\n"
+                            f"Tópicos deste capítulo:\n{bloco}\n"
+                            f"{texto_pdf_apoio}\n\n"
+                            "Para CADA tópico deste capítulo, escreva seções completas com:\n"
+                            "### Aula Explicativa (Do Zero à Compreensão Real)\n"
+                            "Explique o conceito central, a lógica por trás da regra e como ela funciona na prática, em linguagem clara e envolvente.\n"
+                            "### Pontos Essenciais, Regras e Exceções de Prova\n"
+                            "Detalhe os requisitos, classificações, prazos ou hipóteses que caem, destacando o que muda a regra.\n"
+                            "### Pegadinhas Clássicas da Banca\n"
+                            "Mostre como a banca costuma inverter conceitos, misturar institutos ou criar armadilhas.\n"
+                            "### Resumo de Fixação do Tópico\n"
+                            "Feche o tópico com os pontos-chave essenciais para revisão rápida."
+                        )
+                        cap_texto = chamar_gemini(
+                            prompt_cap, temperatura=0.35, max_tokens=8192
+                        )
+                        partes_ebook.append(
+                            f"---NOVA_PAGINA---\n\n## Capítulo {idx}\n\n{cap_texto}"
+                        )
+                        barra_progresso.progress(idx / len(blocos_topicos))
+
+                    status_txt.info("Montando fechamento e mapa geral de revisão...")
+                    prompt_fechamento = (
+                        f"Com base no e-book '{titulo_final}' ({banca_ativa}), escreva uma seção final intitulada "
+                        "'## Fechamento e Mapa Geral de Revisão' conectando os principais pontos estudados "
+                        "e destacando os erros mais comuns que o candidato deve evitar na hora da prova."
+                    )
+                    fechamento_texto = chamar_gemini(
+                        prompt_fechamento, temperatura=0.35, max_tokens=4096
+                    )
+                    partes_ebook.append(f"---NOVA_PAGINA---\n\n{fechamento_texto}")
+                    barra_progresso.progress(1.0)
+                    status_txt.empty()
+
+                    st.session_state["ebook_conteudo"] = "\n\n".join(partes_ebook)
+                    st.session_state["ebook_titulo"] = titulo_final
+                    st.rerun()
+                except Exception as err:
+                    status_txt.empty()
+                    st.error(f"Erro ao gerar e-book: {err}")
+
+    if st.session_state["ebook_conteudo"]:
+        conteudo_exibicao = st.session_state["ebook_conteudo"].replace(
+            "---NOVA_PAGINA---", "\n\n---\n\n"
+        )
+        pdf_ebook_bytes = gerar_pdf_aula(
+            titulo=st.session_state["ebook_titulo"] or "E-book Edital Verticalizado",
+            subtitulo=f"Banca/Foco: {banca_ativa}",
+            conteudo_md=st.session_state["ebook_conteudo"],
+        )
+
+        with st.container(border=True):
+            st.download_button(
+                label="📄 Baixar E-book Completo em PDF",
+                data=pdf_ebook_bytes,
+                file_name=f"ebook_edital_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                key="btn_pdf_ebook_verticalizado",
+            )
+            st.markdown(conteudo_exibicao)
+
+
+# ==============================================================================
+# ABA 4: REVISÃO ESPAÇADA (SRS)
 # ==============================================================================
 with aba_revisao:
+    st.markdown('<div class="secao-rotulo">Retenção de Longo Prazo</div>', unsafe_allow_html=True)
     st.subheader("🔁 Revisão Espaçada dos Erros")
     pendentes = listar_revisoes_pendentes()
 
@@ -964,13 +1302,9 @@ with aba_revisao:
                 if b1.button("Errei / Difícil (1 dia)", use_container_width=True):
                     atualizar_revisao(rev_id, 1)
                     st.rerun()
-                if b2.button(
-                    "Acertei com esforço (+3 dias)", use_container_width=True
-                ):
+                if b2.button("Acertei com esforço (+3 dias)", use_container_width=True):
                     atualizar_revisao(rev_id, max(3, intervalo_r + 2))
                     st.rerun()
-                if b3.button(
-                    "Fácil (Dobrar intervalo)", use_container_width=True
-                ):
+                if b3.button("Fácil (Dobrar intervalo)", use_container_width=True):
                     atualizar_revisao(rev_id, max(4, intervalo_r * 2))
                     st.rerun()
