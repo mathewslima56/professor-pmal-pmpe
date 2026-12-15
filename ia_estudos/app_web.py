@@ -1,11 +1,11 @@
-import os
 import json
+import os
 import sqlite3
 from datetime import datetime, timedelta
-import streamlit as st
-from pypdf import PdfReader
 from google import genai
 from google.genai import types
+from pypdf import PdfReader
+import streamlit as st
 
 # ==============================================================================
 # CONFIGURAÇÃO DA API KEY (SOMENTE NO CÓDIGO / AMBIENTE — NÃO APARECE NA TELA)
@@ -92,7 +92,13 @@ def init_db():
     conn.close()
 
 
-def salvar_revisao(banca: str, topico: str, pergunta: str, resposta_correta: str, explicacao: str):
+def salvar_revisao(
+    banca: str,
+    topico: str,
+    pergunta: str,
+    resposta_correta: str,
+    explicacao: str,
+):
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
     agora = datetime.now()
@@ -102,7 +108,15 @@ def salvar_revisao(banca: str, topico: str, pergunta: str, resposta_correta: str
         INSERT INTO revisoes (banca, topico, pergunta, resposta_correta, explicacao, intervalo_dias, proxima_revisao, criado_em)
         VALUES (?, ?, ?, ?, ?, 1, ?, ?)
         """,
-        (banca, topico, pergunta, resposta_correta, explicacao, proxima, agora.strftime("%Y-%m-%d %H:%M")),
+        (
+            banca,
+            topico,
+            pergunta,
+            resposta_correta,
+            explicacao,
+            proxima,
+            agora.strftime("%Y-%m-%d %H:%M"),
+        ),
     )
     conn.commit()
     conn.close()
@@ -185,7 +199,9 @@ with st.sidebar:
 
     st.divider()
     st.subheader("📄 Material de Apoio (PDF)")
-    arquivo_pdf = st.file_uploader("Enviar apostila, lei ou resumo em PDF", type=["pdf"])
+    arquivo_pdf = st.file_uploader(
+        "Enviar apostila, lei ou resumo em PDF", type=["pdf"]
+    )
 
     if arquivo_pdf is not None and arquivo_pdf.name != st.session_state["pdf_nome"]:
         with st.spinner("Lendo páginas do PDF..."):
@@ -200,7 +216,9 @@ with st.sidebar:
             st.session_state["pdf_texto"] = ""
             st.rerun()
     else:
-        st.info("Nenhum PDF carregado. Você pode estudar por tema livre ou enviar um PDF.")
+        st.info(
+            "Nenhum PDF carregado. Você pode estudar por tema livre ou enviar um PDF."
+        )
 
     st.divider()
     pendentes_total = len(listar_revisoes_pendentes())
@@ -215,3 +233,162 @@ st.caption(f"Modo ativo: **{banca_ativa}**")
 
 if not obter_api_key():
     st.warning(
+        "⚠️ Chave de API não detectada. Para ativar a IA, configure `GEMINI_API_KEY` "
+        "em `.streamlit/secrets.toml`, nas variáveis de ambiente ou na variável `CHAVE_API_LOCAL` no topo do `app_web.py`."
+    )
+
+aba_estudos, aba_simulado, aba_revisao = st.tabs(
+    [
+        "🧠 IA Focada em Estudos",
+        "📝 Simulados (Sem Em Branco + Anki)",
+        "🔁 Revisão Espaçada",
+    ]
+)
+
+
+# ==============================================================================
+# ABA 1: IA FOCADA EM ESTUDOS (ESTUDO ATIVO E APROFUNDADO)
+# ==============================================================================
+with aba_estudos:
+    st.subheader("Estudo Guiado e Ativo com IA")
+
+    with st.container(border=True):
+        col1, col2 = st.columns([2, 1])
+        with col1:
+            tema_estudo = st.text_input(
+                "Qual assunto ou dúvida você quer estudar agora?",
+                placeholder="Ex.: Atos Administrativos (requisitos e atributos), Crase, Direitos Humanos...",
+            )
+        with col2:
+            modo_aula = st.selectbox(
+                "Abordagem da IA",
+                [
+                    "Aula completa + Pegadinhas de banca",
+                    "Esquema visual / Mapa mental em texto",
+                    "Destrinchar exceções e casos difíceis",
+                    "Explicar trecho do PDF carregado",
+                ],
+            )
+
+        col_btn1, col_btn2 = st.columns([1, 1])
+        gerar_aula = col_btn1.button(
+            "Estudar agora com IA", type="primary", use_container_width=True
+        )
+        limpar_aula = col_btn2.button(
+            "Nova aula / Limpar tela", use_container_width=True
+        )
+
+        if limpar_aula:
+            st.session_state["aula_resposta"] = ""
+            st.session_state["aula_pergunta_anterior"] = ""
+            st.session_state["retorno_aluno"] = ""
+            st.rerun()
+
+        if gerar_aula:
+            if not tema_estudo.strip() and not st.session_state["pdf_texto"]:
+                st.error("Digite um tema ou carregue um PDF na barra lateral.")
+            else:
+                contexto_pdf = ""
+                if st.session_state["pdf_texto"]:
+                    contexto_pdf = (
+                        "\n\nMATERIAL DO PDF DO ALUNO (trecho):\n"
+                        f"{st.session_state['pdf_texto'][:14000]}"
+                    )
+
+                prompt_aula = f"""
+Você é um professor especialista em concursos policiais, focado em {banca_ativa}.
+Seu objetivo é ensinar com profundidade e clareza, evitando resumos rasos.
+
+Modo escolhido: {modo_aula}
+Tema/Pedido do aluno: {tema_estudo or 'Explicar os pontos principais do PDF enviado'}
+{contexto_pdf}
+
+Estruture sua resposta em português do Brasil com:
+1. **Explicação lógica e direta** (como o assunto realmente funciona).
+2. **Exemplos práticos aplicados à prova**.
+3. **Exceções e pegadinhas clássicas da banca ({banca_ativa})**.
+4. **Pergunta de checagem ativa**: ao final, faça 1 pergunta curta para o aluno responder com as próprias palavras e testar se entendeu.
+"""
+                with st.spinner("Preparando aula aprofundada..."):
+                    try:
+                        resp = chamar_gemini(prompt_aula, temperatura=0.35)
+                        st.session_state["aula_resposta"] = resp
+                        st.session_state["aula_pergunta_anterior"] = (
+                            tema_estudo or "Estudo do PDF"
+                        )
+                        st.session_state["retorno_aluno"] = ""
+                    except Exception as err:
+                        st.error(str(err))
+
+    if st.session_state["aula_resposta"]:
+        with st.container(border=True):
+            st.markdown("### 📚 Explicação do Professor IA")
+            st.markdown(st.session_state["aula_resposta"])
+
+        with st.container(border=True):
+            st.markdown("### ✍️ Sua vez (Estudo Ativo)")
+            resposta_escrita = st.text_area(
+                "Responda à pergunta de checagem ou explique o que entendeu com suas palavras:",
+                height=120,
+                key="input_estudo_ativo",
+            )
+            if st.button(
+                "Enviar minha explicação para o Professor corrigir",
+                use_container_width=True,
+            ):
+                if not resposta_escrita.strip():
+                    st.warning("Escreva sua resposta antes de enviar.")
+                else:
+                    prompt_feedback = f"""
+Você é um professor de concursos ({banca_ativa}).
+Aula dada anteriormente:
+{st.session_state['aula_resposta']}
+
+O aluno escreveu a seguinte explicação/resposta:
+"{resposta_escrita}"
+
+Avalie de forma objetiva e encorajadora:
+1. O que está correto no raciocínio do aluno.
+2. O que faltou ou poderia derrubá-lo numa pegadinha de prova.
+3. Uma frase-chave curta para memorização.
+"""
+                    with st.spinner("Corrigindo sua resposta..."):
+                        try:
+                            feedback = chamar_gemini(
+                                prompt_feedback, temperatura=0.3
+                            )
+                            st.session_state["retorno_aluno"] = feedback
+                        except Exception as err:
+                            st.error(str(err))
+
+        if st.session_state["retorno_aluno"]:
+            with st.container(border=True):
+                st.markdown("### ✅ Correção e Retorno do Professor")
+                st.markdown(st.session_state["retorno_aluno"])
+
+
+# ==============================================================================
+# ABA 2: SIMULADOS (SEM OPÇÃO EM BRANCO + GERADOR DE CARDS ANKI NO FINAL)
+# ==============================================================================
+with aba_simulado:
+    st.subheader("Simulado Direcionado (Resposta Obrigatória + Exportação Anki)")
+    st.info(
+        "Neste simulado **não existe opção de deixar em branco**: todas as questões exigem marcação para treinar tomada de decisão."
+    )
+
+    with st.container(border=True):
+        c1, c2, c3 = st.columns([2, 1, 1])
+        with c1:
+            topico_sim = st.text_input(
+                "Matéria / Assunto do Simulado",
+                placeholder="Ex.: Direito Constitucional — Art. 5º, Crase, Direito Penal Militar...",
+            )
+        with c2:
+            qtd_questoes = st.slider(
+                "Quantidade de questões", min_value=3, max_value=15, value=5
+            )
+        with c3:
+            usar_pdf_sim = st.checkbox(
+                "Usar PDF carregado",
+                value=bool(st.session_state["pdf_texto"]),
+                disabled=not bool(st.session_
