@@ -574,3 +574,95 @@ with aba_simulado:
                     st.success(
                         f"{len(erros)} questão(ões) errada(s) salva(s) na aba Revisão Espaçada!"
                     )
+
+                linhas_anki_csv = []
+                blocos_anki_texto = []
+
+                for err in erros:
+                    frente = (
+                        f"[{st.session_state['simulado_banca']} - {st.session_state['simulado_topico']}] "
+                        f"{err['enunciado']} (Você marcou: {err['sua_resposta']})"
+                    ).replace("\n", " ").replace(";", ",")
+
+                    verso = (
+                        f"Gabarito: {err['gabarito']} | Fundamento: {err['explicacao']}"
+                    ).replace("\n", " ").replace(";", ",")
+
+                    linhas_anki_csv.append(f"{frente};{verso}")
+                    blocos_anki_texto.append(
+                        f"FRENTE:\n{err['enunciado']}\n(Seu erro: {err['sua_resposta']})\n\n"
+                        f"VERSO:\nGabarito: {err['gabarito']}\nFundamento: {err['explicacao']}\n"
+                        + "-" * 50
+                    )
+
+                conteudo_csv_anki = "\n".join(linhas_anki_csv)
+                conteudo_visual_anki = "\n".join(blocos_anki_texto)
+                nome_arq_anki = f"anki_erros_{datetime.now().strftime('%Y%m%d_%H%M')}.txt"
+
+                st.markdown(
+                    "**1. Código pronto para importar no Anki (`Frente;Verso` — separador ponto e vírgula `;`):**"
+                )
+                st.code(conteudo_csv_anki, language="text")
+
+                st.download_button(
+                    label="⬇️ Baixar arquivo .TXT pronto para importar no Anki",
+                    data=conteudo_csv_anki.encode("utf-8"),
+                    file_name=nome_arq_anki,
+                    mime="text/plain",
+                    use_container_width=True,
+                )
+
+                with st.expander("Visualizar cards em formato Frente / Verso legível"):
+                    st.code(conteudo_visual_anki, language="text")
+
+
+# ==============================================================================
+# ABA 3: REVISÃO ESPAÇADA (SRS)
+# ==============================================================================
+with aba_revisao:
+    st.subheader("🔁 Revisão Espaçada dos Erros")
+    pendentes = listar_revisoes_pendentes()
+
+    if not pendentes:
+        st.success(
+            "Nenhuma revisão pendente para hoje! Faça um simulado e salve seus erros para revisar aqui."
+        )
+    else:
+        (
+            rev_id,
+            banca_r,
+            topico_r,
+            pergunta_r,
+            gabarito_r,
+            explicacao_r,
+            intervalo_r,
+            prox_r,
+        ) = pendentes[0]
+        st.caption(
+            f"Fila de hoje: **{len(pendentes)} card(s) pendente(s)** | Intervalo atual: {intervalo_r} dia(s)"
+        )
+
+        with st.container(border=True):
+            st.markdown(f"**Banca:** {banca_r} | **Tópico:** {topico_r}")
+            st.markdown("### Pergunta / Afirmação")
+            st.write(pergunta_r)
+
+            if st.checkbox("Mostrar gabarito e explicação", key=f"ver_rev_{rev_id}"):
+                st.success(f"**Gabarito:** {gabarito_r}")
+                st.info(f"**Explicação:** {explicacao_r}")
+
+                st.markdown("**Como foi sua lembrança?**")
+                b1, b2, b3 = st.columns(3)
+                if b1.button("Errei / Difícil (1 dia)", use_container_width=True):
+                    atualizar_revisao(rev_id, 1)
+                    st.rerun()
+                if b2.button(
+                    "Acertei com esforço (+3 dias)", use_container_width=True
+                ):
+                    atualizar_revisao(rev_id, max(3, intervalo_r + 2))
+                    st.rerun()
+                if b3.button(
+                    "Fácil (Dobrar intervalo)", use_container_width=True
+                ):
+                    atualizar_revisao(rev_id, max(4, intervalo_r * 2))
+                    st.rerun()
