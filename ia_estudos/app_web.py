@@ -11,6 +11,13 @@ from google.genai import types
 from pypdf import PdfReader
 import streamlit as st
 
+try:
+    from fpdf import FPDF  # type: ignore
+    TEM_FPDF = True
+except Exception:
+    FPDF = None
+    TEM_FPDF = False
+
 # ==============================================================================
 # CONFIGURAÇÃO DA API KEY (SOMENTE NO CÓDIGO / AMBIENTE — NÃO APARECE NA TELA)
 # Se for rodar localmente sem variáveis de ambiente, cole sua chave abaixo:
@@ -48,8 +55,8 @@ def aplicar_estilo():
 
             .stApp {
                 background:
-                    radial-gradient(circle at 10% 8%, rgba(59, 130, 246, 0.14), transparent 38%),
-                    radial-gradient(circle at 90% 10%, rgba(16, 185, 129, 0.08), transparent 35%),
+                    radial-gradient(circle at 10% 8%, rgba(59, 130, 246, 0.15), transparent 38%),
+                    radial-gradient(circle at 90% 10%, rgba(16, 185, 129, 0.09), transparent 35%),
                     #0B1120;
             }
 
@@ -60,16 +67,16 @@ def aplicar_estilo():
             }
 
             .prof-hero {
-                background: linear-gradient(135deg, rgba(30, 41, 59, 0.94) 0%, rgba(15, 23, 42, 0.97) 65%, rgba(23, 37, 84, 0.80) 100%);
-                border: 1px solid rgba(148, 163, 184, 0.22);
+                background: linear-gradient(135deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.98) 65%, rgba(23, 37, 84, 0.82) 100%);
+                border: 1px solid rgba(148, 163, 184, 0.24);
                 border-radius: 18px;
-                padding: 1.4rem 1.6rem;
+                padding: 1.45rem 1.65rem;
                 margin-bottom: 1.2rem;
-                box-shadow: 0 14px 34px -12px rgba(2, 6, 23, 0.75);
+                box-shadow: 0 14px 34px -12px rgba(2, 6, 23, 0.78);
             }
 
             .prof-hero-titulo {
-                font-size: 1.6rem;
+                font-size: 1.62rem;
                 font-weight: 800;
                 letter-spacing: -0.02em;
                 color: #F8FAFC;
@@ -87,12 +94,12 @@ def aplicar_estilo():
                 display: inline-flex;
                 align-items: center;
                 gap: 0.4rem;
-                background: rgba(59, 130, 246, 0.20);
-                border: 1px solid rgba(96, 165, 250, 0.42);
+                background: rgba(59, 130, 246, 0.22);
+                border: 1px solid rgba(96, 165, 250, 0.44);
                 color: #E0F2FE;
                 font-size: 0.8rem;
                 font-weight: 700;
-                padding: 0.3rem 0.75rem;
+                padding: 0.32rem 0.78rem;
                 border-radius: 999px;
                 margin-top: 0.75rem;
             }
@@ -107,7 +114,7 @@ def aplicar_estilo():
             }
 
             div[data-testid="stVerticalBlockBorderWrapper"] {
-                background: rgba(15, 23, 42, 0.74);
+                background: rgba(15, 23, 42, 0.75);
                 border: 1px solid rgba(148, 163, 184, 0.16);
                 border-radius: 16px;
                 padding: 0.35rem 0.55rem;
@@ -115,7 +122,7 @@ def aplicar_estilo():
             }
 
             div[data-testid="stMetric"] {
-                background: linear-gradient(145deg, rgba(30, 41, 59, 0.75), rgba(15, 23, 42, 0.88));
+                background: linear-gradient(145deg, rgba(30, 41, 59, 0.78), rgba(15, 23, 42, 0.90));
                 border: 1px solid rgba(148, 163, 184, 0.2);
                 border-radius: 14px;
                 padding: 0.85rem 1rem;
@@ -123,7 +130,7 @@ def aplicar_estilo():
 
             .stTabs [data-baseweb="tab-list"] {
                 gap: 0.45rem;
-                background: rgba(15, 23, 42, 0.65);
+                background: rgba(15, 23, 42, 0.68);
                 padding: 0.35rem;
                 border-radius: 14px;
                 border: 1px solid rgba(148, 163, 184, 0.14);
@@ -138,7 +145,7 @@ def aplicar_estilo():
             }
 
             .stTabs [aria-selected="true"] {
-                background: rgba(59, 130, 246, 0.22) !important;
+                background: rgba(59, 130, 246, 0.24) !important;
                 color: #F8FAFC !important;
                 border: 1px solid rgba(96, 165, 250, 0.45) !important;
             }
@@ -249,7 +256,70 @@ def _escapar_pdf(texto: str) -> str:
     return texto.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
+def _gerar_pdf_fpdf(titulo: str, subtitulo: str, conteudo_md: str) -> bytes:
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.add_page()
+
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.set_text_color(20, 30, 55)
+    pdf.multi_cell(0, 8, _texto_latin1_seguro(titulo))
+
+    pdf.set_font("Helvetica", "I", 10)
+    pdf.set_text_color(80, 95, 120)
+    pdf.multi_cell(0, 6, _texto_latin1_seguro(subtitulo))
+
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(110, 120, 135)
+    pdf.cell(0, 6, f"Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M')}", ln=True)
+    pdf.ln(3)
+
+    pdf.set_text_color(25, 28, 34)
+    for raw_line in conteudo_md.splitlines():
+        stripped = raw_line.strip()
+        if stripped == "---NOVA_PAGINA---":
+            pdf.add_page()
+            continue
+        if not stripped:
+            pdf.ln(2.5)
+            continue
+
+        if stripped.startswith("## "):
+            pdf.ln(3)
+            pdf.set_font("Helvetica", "B", 13)
+            pdf.set_text_color(25, 55, 115)
+            pdf.multi_cell(0, 7, _texto_latin1_seguro(stripped[3:]))
+            pdf.set_text_color(25, 28, 34)
+            pdf.ln(1)
+        elif stripped.startswith("### "):
+            pdf.ln(2)
+            pdf.set_font("Helvetica", "B", 11)
+            pdf.set_text_color(35, 75, 145)
+            pdf.multi_cell(0, 6.5, _texto_latin1_seguro(stripped[4:]))
+            pdf.set_text_color(25, 28, 34)
+        else:
+            pdf.set_font("Helvetica", "", 10.5)
+            limpo = _texto_latin1_seguro(stripped)
+            for token in limpo.split():
+                if len(token) > 75:
+                    limpo = limpo.replace(token, token[:75])
+            pdf.multi_cell(0, 5.8, limpo)
+
+    saida = pdf.output(dest="S")
+    if isinstance(saida, bytearray):
+        return bytes(saida)
+    if isinstance(saida, str):
+        return saida.encode("latin-1", errors="replace")
+    return bytes(saida)
+
+
 def gerar_pdf_aula(titulo: str, subtitulo: str, conteudo_md: str) -> bytes:
+    if TEM_FPDF and FPDF is not None:
+        try:
+            return _gerar_pdf_fpdf(titulo, subtitulo, conteudo_md)
+        except Exception:
+            pass
+
     linhas_pdf = []
     cabecalho = [
         _texto_latin1_seguro(titulo)[:85],
@@ -258,7 +328,6 @@ def gerar_pdf_aula(titulo: str, subtitulo: str, conteudo_md: str) -> bytes:
         "-" * 88,
     ]
     linhas_pdf.extend(cabecalho)
-
     linhas_por_pagina = 46
 
     for paragrafo in conteudo_md.splitlines():
@@ -1087,7 +1156,7 @@ with aba_ebook:
     st.markdown('<div class="secao-rotulo">Material de Estudo Completo</div>', unsafe_allow_html=True)
     st.subheader("📖 E-book de Resumão para Estudos (Edital Verticalizado)")
     st.caption(
-        "Gera um e-book extenso e didático, capítulo por capítulo, sem resumir por cima — ideal para estudar de verdade e baixar em PDF com várias páginas."
+        "Monta um e-book longo e didático, capítulo por capítulo, sem resumir por cima — pronto para estudar e baixar em PDF."
     )
 
     with st.container(border=True):
@@ -1095,7 +1164,7 @@ with aba_ebook:
         with eb1:
             titulo_ebook = st.text_input(
                 "Título do E-book / Disciplina",
-                placeholder="Ex.: Direito Administrativo — Resumão Completo PMAL",
+                placeholder="Ex.: Direito Administrativo — Resumão Completo",
             )
         with eb2:
             nivel_detalhe = st.selectbox(
