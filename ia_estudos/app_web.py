@@ -25,7 +25,11 @@ DB_PATH = (
     if os.path.isdir("/tmp") and os.name != "nt"
     else "memoria_estudos.db"
 )
-MODELOS_FALLBACK = ["gemini-2.5-flash", "gemini-2.0-flash"]
+MODELOS_FALLBACK = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+]
 LIMITE_MAX_QUESTOES = 50
 
 
@@ -421,17 +425,26 @@ with aba_estudos:
 with aba_simulado:
     st.subheader("Simulado Direcionado (Resposta Obrigatória + Exportação Anki)")
     st.info(
-        "Neste simulado **não existe opção de deixar em branco**: todas as questões exigem marcação para treinar tomada de decisão."
+        "Neste simulado **não existe opção de deixar em branco**: todas as questões exigem marcação para treinar tomada de decisão. "
+        "As questões são elaboradas com base no **concurso informado** e no padrão das **últimas 2 provas** desse concurso."
     )
 
     with st.container(border=True):
-        c1, c2, c3, c4 = st.columns([2, 1, 1, 1])
+        c1, c2 = st.columns([1.2, 1.5])
         with c1:
-            topico_sim = st.text_input(
-                "Matéria / Assunto do Simulado",
-                placeholder="Ex.: Direito Constitucional — Art. 5º, Crase, Direito Penal Militar...",
+            concurso_alvo = st.text_input(
+                "Concurso / Prova de Referência",
+                placeholder="Ex.: PMAL 2021, PMPE 2024...",
+                help="Informe o concurso e/ou ano de referência (ex.: PMAL 2021). O simulado usará essa referência e o padrão das últimas 2 provas do concurso.",
             )
         with c2:
+            topico_sim = st.text_input(
+                "Disciplina / Assunto",
+                placeholder="Ex.: Direito Constitucional, Português, Direito Administrativo...",
+            )
+
+        c3, c4, c5 = st.columns([1, 1, 1])
+        with c3:
             limite_personalizado = st.number_input(
                 "Limite máx. (questões)",
                 min_value=1,
@@ -440,7 +453,7 @@ with aba_simulado:
                 step=5,
                 help="Define até quantas questões você pode pedir neste simulado.",
             )
-        with c3:
+        with c4:
             qtd_questoes = st.number_input(
                 "Quantidade de questões",
                 min_value=1,
@@ -448,7 +461,7 @@ with aba_simulado:
                 value=min(5, int(limite_personalizado)),
                 step=1,
             )
-        with c4:
+        with c5:
             tem_pdf = bool(st.session_state["pdf_texto"])
             usar_pdf_sim = st.checkbox(
                 "Usar PDF carregado",
@@ -457,9 +470,13 @@ with aba_simulado:
             )
 
         if st.button("Gerar Novo Simulado", type="primary", use_container_width=True):
-            if not topico_sim.strip() and not (usar_pdf_sim and tem_pdf):
+            if (
+                not concurso_alvo.strip()
+                and not topico_sim.strip()
+                and not (usar_pdf_sim and tem_pdf)
+            ):
                 st.error(
-                    "Informe o assunto do simulado ou marque o uso do PDF carregado."
+                    "Informe o concurso, a disciplina/assunto ou marque o uso do PDF carregado."
                 )
             else:
                 eh_cebraspe = "Cebraspe" in banca_ativa
@@ -481,10 +498,25 @@ with aba_simulado:
                         f"{st.session_state['pdf_texto'][:14000]}"
                     )
 
-                assunto_alvo = topico_sim or "Conteúdo do PDF enviado"
+                concurso_ref = concurso_alvo.strip() or banca_ativa
+                disciplina_alvo = (
+                    topico_sim.strip()
+                    or ("Conteúdo do PDF enviado" if usar_pdf_sim and tem_pdf else "Conteúdo geral do edital")
+                )
+                rotulo_topico = (
+                    f"{concurso_alvo.strip()} — {topico_sim.strip()}"
+                    if concurso_alvo.strip() and topico_sim.strip()
+                    else (concurso_alvo.strip() or disciplina_alvo)
+                )
+
                 prompt_sim = (
-                    f"Crie um simulado com exatamente {int(qtd_questoes)} questões inéditas no estilo {banca_ativa}.\n"
-                    f"Assunto: {assunto_alvo}.\n"
+                    f"Crie um simulado com exatamente {int(qtd_questoes)} questões inéditas.\n"
+                    f"Concurso/Prova de referência especificada pelo aluno: {concurso_ref}.\n"
+                    f"Banca/Formato base: {banca_ativa}.\n"
+                    f"Disciplina/Assunto: {disciplina_alvo}.\n"
+                    f"Diretriz obrigatória: baseie o estilo de cobrança, o nível de dificuldade, as pegadinhas e os temas recorrentes "
+                    f"na prova/referência indicada ({concurso_ref}) e no padrão das últimas 2 provas realizadas desse concurso, "
+                    f"sem copiar literalmente enunciados protegidos por direitos autorais; crie questões inéditas fiéis a esse padrão.\n"
                     f"{formato_instrucao}\n"
                     f"{base_pdf}\n\n"
                     "Retorne APENAS um JSON válido no seguinte formato (uma lista de objetos):\n"
@@ -494,11 +526,13 @@ with aba_simulado:
                     '    "enunciado": "Texto completo da questão...",\n'
                     '    "alternativas": ["Certo", "Errado"],\n'
                     '    "gabarito": "Errado",\n'
-                    '    "explicacao": "Fundamento legal/doutrinário curto e direto mostrando o erro ou acerto."\n'
+                    '    "explicacao": "Fundamento legal/doutrinário curto e direto mostrando o erro ou acerto e como isso aparece nas provas do concurso."\n'
                     "  }\n"
                     "]"
                 )
-                with st.spinner("Montando questões no padrão da banca..."):
+                with st.spinner(
+                    f"Montando questões com base em {concurso_ref} e nas últimas 2 provas..."
+                ):
                     try:
                         raw = chamar_gemini(
                             prompt_sim, temperatura=0.45, json_mode=True
@@ -511,10 +545,10 @@ with aba_simulado:
 
                         st.session_state["simulado_questoes"] = questoes
                         st.session_state["simulado_corrigido"] = False
-                        st.session_state["simulado_banca"] = banca_ativa
-                        st.session_state["simulado_topico"] = (
-                            topico_sim or st.session_state["pdf_nome"] or "Geral"
+                        st.session_state["simulado_banca"] = (
+                            f"{banca_ativa} | Ref: {concurso_ref}"
                         )
+                        st.session_state["simulado_topico"] = rotulo_topico
                         for idx in range(len(questoes)):
                             st.session_state.pop(f"resp_q_{idx}", None)
                         st.rerun()
